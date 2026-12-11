@@ -79,7 +79,7 @@ def collect(db: Session, month: OrderMonth, supplier: Supplier, week_no: int) ->
         start, end = weeks[0].start, weeks[-1].end
         title = f"{settings.company_name} {int(month.ym[5:])}월 발주서"
     if supplier.type == "internal":
-        title = title.replace("발주서", "내부 구매 목록")
+        title = title.replace("발주서", "재고 사용 목록" if supplier.name == "재고" else "내부 구매 목록")
 
     lines = (
         db.query(OrderLine).filter(OrderLine.month_id == month.id, OrderLine.supplier_id == supplier.id)
@@ -194,7 +194,7 @@ def generate(db: Session, month: OrderMonth, week_no: int, supplier_ids: list[in
                 .order_by(SupplierOrder.version.desc()).first())
         ver = (prev.version + 1) if prev else 1
         wk = f"{week_no}주차" if week_no else "월간"
-        fname = f"{month.ym}_{wk}_{_safe(s.name)}_{'내부구매' if s.type == 'internal' else '발주서'}_v{ver}.xlsx"
+        fname = f"{month.ym}_{wk}_{_safe(s.name)}_{('재고목록' if s.name == '재고' else '내부구매') if s.type == 'internal' else '발주서'}_v{ver}.xlsx"
         path = write_workbook(data, settings.output_dir / month.ym / fname)
         so = SupplierOrder(month_id=month.id, week_no=week_no, supplier_id=s.id, file_path=str(path), version=ver,
                            line_count=data.line_count, school_count=len({b.school for b in data.blocks}))

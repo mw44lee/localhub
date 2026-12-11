@@ -89,6 +89,7 @@ class OrderLine(Base):
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"), nullable=True)
     map_source: Mapped[str] = mapped_column(String(20), default="")      # history / keyword / category / manual
     map_status: Mapped[str] = mapped_column(String(20), default="unmapped")  # unmapped / auto / confirmed
+    suggest_supplier_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 미매핑일 때 추천 공급처
     note: Mapped[str] = mapped_column(Text, default="")
 
     source_file: Mapped[SourceFile] = relationship(back_populates="lines")
@@ -119,7 +120,7 @@ class PriceInfo(Base):
 
 
 class ItemHistory(Base):
-    """확정된 (학교, 품목) → 공급처 이력. 자동 매핑 1순위."""
+    """매핑 테이블: (품목, 학교, 지역) → 공급처. 공급처가 비어 있으면 '미확정'(담당자 입력 필요)."""
     __tablename__ = "item_history"
     id: Mapped[int] = mapped_column(primary_key=True)
     item_key: Mapped[str] = mapped_column(String(32), index=True)
@@ -130,10 +131,13 @@ class ItemHistory(Base):
     attributes: Mapped[str] = mapped_column(Text, default="")
     category: Mapped[str] = mapped_column(String(20), default="")
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"), nullable=True)
-    source: Mapped[str] = mapped_column(String(30), default="")          # learned / manual
+    source: Mapped[str] = mapped_column(String(30), default="")          # learned / manual / unresolved
     count: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
     __table_args__ = (UniqueConstraint("item_key", "school_id", "supplier_id"),)
+
+    school: Mapped[School | None] = relationship(lazy="joined")
+    supplier: Mapped[Supplier | None] = relationship(lazy="joined")
 
 
 class MappingRule(Base):

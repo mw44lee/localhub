@@ -5,13 +5,14 @@ import { Badge, Button, Card, Empty, Input, Select, Table, fmtQty, useToast } fr
 import { StageBar } from "./Upload";
 
 const SOURCE: Record<string, string> = {
-  history: "이력(같은 학교)",
-  history_region: "이력(같은 지역)",
-  history_name: "이력(품목명)",
-  keyword: "키워드 규칙",
-  category: "분류 규칙",
+  table: "테이블(같은 학교)",
+  table_region: "테이블(같은 지역)",
+  table_name: "테이블(품목명·학교)",
+  table_name_region: "테이블(품목명·지역)",
+  table_check: "테이블 · 확인 필요",
   manual: "담당자 지정",
-  "": "미매핑",
+  "": "입력 필요",
+  unmapped: "입력 필요",
 };
 const CATS = ["농산", "청과", "수산", "공산", "축산", "잡곡"];
 
@@ -72,6 +73,21 @@ export default function MappingPage() {
       toast((e as Error).message, "bad");
     }
   };
+  // 추천(규칙·비슷한 품목)이 있는 미매핑 행을 추천대로 한꺼번에 지정
+  const applySuggestions = async () => {
+    const pick = lines.filter((l) => !l.supplier_id && l.suggest_id && (sel.size === 0 || sel.has(l.id)));
+    const groups = new Map<number, number[]>();
+    pick.forEach((l) => groups.set(l.suggest_id!, [...(groups.get(l.suggest_id!) ?? []), l.id]));
+    try {
+      for (const [sid, ids] of groups) await api.patchLines({ ids, supplier_id: sid, remember: true, apply_same: false });
+      toast(`${pick.length}행을 추천대로 지정했습니다 (매핑 테이블에 저장)`, "ok");
+      refresh();
+    } catch (e) {
+      toast((e as Error).message, "bad");
+    }
+  };
+  const supName = (id: number | null) => sups.find((s) => s.id === id)?.name ?? "";
+  const nSuggest = lines.filter((l) => !l.supplier_id && l.suggest_id && (sel.size === 0 || sel.has(l.id))).length;
   const allSel = lines.length > 0 && sel.size === lines.length;
   const totals = useMemo(() => ({ n: lines.length, un: lines.filter((l) => !l.supplier_id).length }), [lines]);
 
@@ -80,8 +96,12 @@ export default function MappingPage() {
       <StageBar stage="mapping" label="② 매핑 검토" />
       <Card
         title="공급처 매핑"
-        actions={<Button onClick={remap}>규칙·이력으로 다시 매핑</Button>}
+        actions={<Button onClick={remap}>매핑 테이블로 다시 매핑</Button>}
       >
+        <div className="mb-3 rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
+          공급처는 <a className="underline" href="#/table">매핑 테이블</a>(10·11월 발주서와 결과물로 만든 품목·학교별 공급처 표)에 있는 품목만 자동으로 정해집니다.
+          테이블에 없는 품목은 <b>입력 필요</b>로 남으니 공급처를 골라 주세요. 고른 내용은 매핑 테이블에 저장되어 다음 달부터 자동으로 들어갑니다.
+        </div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
             <option value="unmapped">미매핑만</option>
@@ -109,13 +129,16 @@ export default function MappingPage() {
             {sups.map((s) => <option key={s.id} value={s.id}>{s.name}{s.type === "internal" ? " (내부 구매)" : ""}</option>)}
           </Select>
           <Button kind="primary" disabled={!sel.size || !target} onClick={() => assign([...sel], target)}>으로 지정</Button>
+          <Button className="ml-auto" disabled={!nSuggest} onClick={applySuggestions}>
+            {sel.size ? "선택한 행 " : ""}추천대로 지정 ({nSuggest})
+          </Button>
         </div>
 
         {!lines.length ? (
           <Empty>{f.status === "unmapped" ? "미매핑 품목이 없습니다. 위의 '검토 완료 · 승인'으로 다음 단계로 넘어가세요." : "조건에 맞는 품목이 없습니다."}</Empty>
         ) : (
           <div className="max-h-[64vh] overflow-auto">
-            <Table head={[<input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(lines.map((l) => l.id)))} />, "학교", "식품명", "규격", "속성정보", "총량", "품목구분", "공급처", "근거"]}>
+            <Table head={[<input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(lines.map((l) => l.id)))} />, "학교", "식품명", "규격", "속성정보", "총량", "품목구분", "공급처", "근거 / 추천"]}>
               {lines.map((l) => (
                 <tr key={l.id} className={sel.has(l.id) ? "bg-brand-soft" : ""}>
                   <td><input type="checkbox" checked={sel.has(l.id)} onChange={() => { const s = new Set(sel); s.has(l.id) ? s.delete(l.id) : s.add(l.id); setSel(s); }} /></td>
@@ -137,7 +160,12 @@ export default function MappingPage() {
                     </Select>
                   </td>
                   <td>
-                    <Badge tone={l.map_status === "confirmed" ? "ok" : l.supplier_id ? "info" : "bad"}>{SOURCE[l.map_source] ?? l.map_source}</Badge>
+                    <Badge tone={l.map_status === "confirmed" ? "ok" : l.map_source === "table_check" ? "warn" : l.supplier_id ? "info" : "bad"}>{SOURCE[l.map_source] ?? l.map_source}</Badge>
+                    {!l.supplier_id && l.suggest_id ? (
+                      <button className="ml-1 whitespace-nowrap text-[12px] text-brand underline" onClick={() => assign([l.id], l.suggest_id!)}>
+                        추천: {supName(l.suggest_id)}
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ))}

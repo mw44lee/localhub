@@ -78,8 +78,23 @@ def test_api_flow():
         sups = {s["name"]: s["id"] for s in c.get("/api/suppliers").json()}
         if un:
             assert c.post("/api/months/2026-11/approvals", json={"stage": "mapping"}).status_code == 409
-            r = c.patch("/api/lines", json={"ids": [x["id"] for x in un], "supplier_id": sups["쿠팡/택배"]})
-            assert r.status_code == 200
+            # 매핑 테이블이 비어 있으면 모두 미매핑 → 추천 공급처(규칙)대로 지정, 추천이 없으면 쿠팡/택배
+            by_sug: dict = {}
+            for x in un:
+                by_sug.setdefault(x["suggest_id"] or sups["쿠팡/택배"], []).append(x["id"])
+            assert any(k != sups["쿠팡/택배"] for k in by_sug), "규칙 추천이 하나도 없음"
+            for sid, ids in by_sug.items():
+                r = c.patch("/api/lines", json={"ids": ids, "supplier_id": sid, "apply_same": False})
+                assert r.status_code == 200
+            # 지정한 내용은 매핑 테이블에 담당자 지정으로 남는다
+            t = c.get("/api/mapping-table", params={"q": un[0]["name"]}).json()
+            assert any(row["source"] == "manual" for row in t["rows"])
+            # 매핑 테이블 엑셀 내려받기
+            xl = c.get("/api/mapping-table/export").content
+            assert xl[:2] == b"PK"
+            # 그대로 다시 올리면 바뀌는 것이 없어야 한다
+            r = c.post("/api/mapping-table/import", params={"apply": "false"}, files={"file": ("t.xlsx", xl)})
+            assert r.status_code == 200 and r.json()["changes"] == []
         assert c.post("/api/months/2026-11/approvals", json={"stage": "mapping"}).status_code == 200
         # 승인 후 수정 불가
         any_line = c.get("/api/months/2026-11/lines").json()[0]

@@ -18,6 +18,7 @@ from ..export.supplier_workbook import collect, generate
 from ..export.weeks import weeks_of_month
 from ..mail.sender import MailNotConfigured, mail_status, send_order
 from ..mapping.engine import apply_mapping
+from ..mapping.table_io import SOURCE_LABEL, apply_table_workbook, remember, set_table_row, write_table_workbook
 from ..masters.suppliers_io import diff_and_apply, read_supplier_workbook, write_supplier_workbook
 from ..models import (AuditLog, EmailLog, ItemHistory, MappingRule, OrderLine, OrderMonth, School, SourceFile,
                       Supplier, SupplierOrder, WorkflowSetting)
@@ -236,6 +237,7 @@ def _line_dict(ln: OrderLine) -> dict:
         "total_qty": ln.total_qty, "unit_price": ln.unit_price, "food_code": ln.food_code,
         "category": ln.category, "supplier_id": ln.supplier_id, "supplier": ln.supplier.name if ln.supplier else "",
         "map_source": ln.map_source, "map_status": ln.map_status, "note": ln.note,
+        "suggest_id": ln.suggest_supplier_id,
         "qty": {str(q.date): q.qty for q in sorted(ln.qtys, key=lambda q: q.date)},
     }
 
@@ -294,16 +296,7 @@ def patch_lines(body: LinesPatch, db: Session = Depends(get_db)):
         if body.note is not None and ln in lines:
             ln.note = body.note
         if body.remember and body.supplier_id:
-            h = db.query(ItemHistory).filter_by(item_key=ln.item_key, school_id=ln.school_id, supplier_id=body.supplier_id).first()
-            if h:
-                h.count += 1
-                h.source = "manual"
-                h.category = ln.category or h.category
-            else:
-                db.add(ItemHistory(item_key=ln.item_key, name_key=name_key(ln.name), school_id=ln.school_id,
-                                   region=ln.school.region if ln.school else "", name=ln.name, attributes=ln.attributes,
-                                   category=ln.category, supplier_id=body.supplier_id, source="manual"))
-            db.flush()
+            remember(db, ln.item_key, name_key(ln.name), ln.school, ln.name, ln.attributes, ln.category, body.supplier_id)
     audit(db, "map_lines", f"{len(targets)}행 → supplier {body.supplier_id} / category {body.category}")
     db.commit()
     return {"updated": len(targets), "lines": [_line_dict(x) for x in targets]}
@@ -582,6 +575,100 @@ def delete_rule(rid: int, db: Session = Depends(get_db)):
 def audit_log(limit: int = 100, db: Session = Depends(get_db)):
     return [{"at": a.at.isoformat(timespec="minutes"), "actor": a.actor, "action": a.action, "detail": a.detail}
             for a in db.query(AuditLog).order_by(AuditLog.id.desc()).limit(limit).all()]
+
+
+# ---------------------------------------------------------------- 매핑 테이블
+def _remap_open_months(db: Session) -> int:
+    """매핑 테이블이 바뀌면, 매핑 승인 전인 달의 (담당자 확정이 아닌) 품목을 다시 매핑한다."""
+    n = 0
+    for m in db.query(OrderMonth).all():
+        if is_approved(db, m, "mapping"):
+            continue
+        lines = db.query(OrderLine).filter(OrderLine.month_id == m.id, OrderLine.map_status != "confirmed").all()
+        n += sum(apply_mapping(db, lines).values())
+    return n
+
+
+def _table_dict(h: ItemHistory) -> dict:
+    return {"id": h.id, "region": h.region, "school_id": h.school_id, "school": h.school.name if h.school else "",
+            "name": h.name, "attributes": h.attributes, "category": h.category,
+            "supplier_id": h.supplier_id, "supplier": h.supplier.name if h.supplier else "",
+            "source": h.source, "source_label": SOURCE_LABEL.get(h.source, h.source), "count": h.count}
+
+
+@router.get("/mapping-table")
+def mapping_table(status: str = "", school_id: int = 0, supplier_id: int = 0, q: str = "", limit: int = 300,
+                  db: Session = Depends(get_db)):
+    base = db.query(ItemHistory)
+    summary = {"total": base.count(), "unresolved": base.filter(ItemHistory.supplier_id.is_(None)).count(),
+               "check": base.filter(ItemHistory.source == "inferred").count()}
+    query = db.query(ItemHistory)
+    if status == "unresolved":
+        query = query.filter(ItemHistory.supplier_id.is_(None))
+    elif status == "check":
+        query = query.filter(ItemHistory.source == "inferred")
+    elif status == "resolved":
+        query = query.filter(ItemHistory.supplier_id.is_not(None))
+    if school_id:
+        query = query.filter(ItemHistory.school_id == school_id)
+    if supplier_id:
+        query = query.filter(ItemHistory.supplier_id == supplier_id)
+    if q:
+        query = query.filter((ItemHistory.name.contains(q)) | (ItemHistory.attributes.contains(q)))
+    matched = query.count()
+    rows = query.order_by(ItemHistory.region, ItemHistory.school_id, ItemHistory.name).limit(limit).all()
+    return {**summary, "matched": matched, "rows": [_table_dict(h) for h in rows]}
+
+
+class TablePatch(BaseModel):
+    supplier_id: int | None = None
+    category: str | None = None
+
+
+@router.patch("/mapping-table/{hid}")
+def patch_table_row(hid: int, body: TablePatch, db: Session = Depends(get_db)):
+    h = db.get(ItemHistory, hid)
+    if not h:
+        raise HTTPException(404, "매핑 테이블 줄을 찾을 수 없습니다")
+    before = h.supplier.name if h.supplier else "(미확정)"
+    sid = h.supplier_id if body.supplier_id is None else (body.supplier_id or None)
+    h = set_table_row(db, h, sid, h.category if body.category is None else body.category)
+    audit(db, "edit_table", f"{h.name} @{h.school.name if h.school else ''}: {before} → {h.supplier.name if h.supplier else '(미확정)'}")
+    db.commit()
+    out = _table_dict(h)
+    _remap_open_months(db)
+    return out
+
+
+@router.delete("/mapping-table/{hid}")
+def delete_table_row(hid: int, db: Session = Depends(get_db)):
+    h = db.get(ItemHistory, hid)
+    if h:
+        audit(db, "delete_table", f"{h.name} @{h.school.name if h.school else ''}")
+        db.delete(h)
+        db.commit()
+    return {"ok": True}
+
+
+@router.get("/mapping-table/export")
+def export_table(only_unresolved: bool = False, db: Session = Depends(get_db)):
+    path = settings.data_dir / "매핑테이블_현재.xlsx"
+    write_table_workbook(db, path, only_unresolved)
+    return FileResponse(path, filename="매핑테이블_미확정.xlsx" if only_unresolved else "매핑테이블.xlsx")
+
+
+@router.post("/mapping-table/import")
+async def import_table(apply: bool = False, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "table.xlsx"
+        p.write_bytes(await file.read())
+        changes = _guard(apply_table_workbook, db, p, apply)
+    remapped = 0
+    if apply:
+        audit(db, "import_table", f"{len(changes)}건 변경")
+        db.commit()
+        remapped = _remap_open_months(db)
+    return {"applied": apply, "changes": changes, "remapped": remapped}
 
 
 @router.get("/stats/history")

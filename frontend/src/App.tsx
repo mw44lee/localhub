@@ -8,6 +8,7 @@ import MappingPage from "./pages/Mapping";
 import OrdersPage from "./pages/Orders";
 import SendPage from "./pages/Send";
 import MastersPage from "./pages/Masters";
+import MappingTablePage from "./pages/MappingTable";
 import SettingsPage from "./pages/Settings";
 
 // ---- 작업 월 (YYYY-MM) 공유
@@ -21,6 +22,7 @@ const NAV = [
   { path: "mapping", label: "② 공급처 매핑", el: <MappingPage /> },
   { path: "orders", label: "③ 발주서 생성", el: <OrdersPage /> },
   { path: "send", label: "④ 메일 발송", el: <SendPage /> },
+  { path: "table", label: "매핑 테이블", el: <MappingTablePage /> },
   { path: "masters", label: "기준정보", el: <MastersPage /> },
   { path: "settings", label: "설정", el: <SettingsPage /> },
 ];
@@ -112,7 +114,7 @@ export default function App() {
             </div>
           </header>
           <div className="min-h-0 flex-1 overflow-auto p-6">
-            {ym || ["masters", "settings"].includes(page.path) ? page.el : <NoMonth />}
+            {ym || ["table", "masters", "settings"].includes(page.path) ? page.el : <NoMonth />}
           </div>
         </main>
       </div>

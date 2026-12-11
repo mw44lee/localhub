@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .config import PROJECT_DIR
 from .db import Base, SessionLocal, engine
 from .mapping.engine import default_rules
-from .mapping.learn import collect_observations, save_history
+from .mapping.learn import build_mapping_table
 from .masters.schools import seed_schools
 from .masters.suppliers_io import INITIAL_ROWS, diff_and_apply, read_supplier_workbook, write_supplier_workbook
 from .models import MappingRule, Supplier, WorkflowSetting
@@ -25,6 +25,20 @@ def init_db() -> None:
     from . import models  # noqa: F401  (테이블 등록)
 
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    """예전 DB에 새로 생긴 칸을 추가한다 (데이터는 그대로 둔다)."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    for table in Base.metadata.sorted_tables:
+        have = {c["name"] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            if col.name not in have:
+                with engine.begin() as conn:
+                    conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}'))
 
 
 def seed_suppliers(db: Session, path: Path = SUPPLIER_LIST) -> None:
@@ -61,8 +75,7 @@ def seed_all(learn: bool = False, roots: list[Path] | None = None) -> dict:
         seed_workflow(db)
         result = {}
         if learn:
-            obs = collect_observations(db, [r for r in (roots or SAMPLE_ROOTS) if r.exists()])
-            result = save_history(db, obs)
+            result = build_mapping_table(db, [r for r in (roots or SAMPLE_ROOTS) if r.exists()])
         return result
     finally:
         db.close()

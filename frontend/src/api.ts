@@ -71,8 +71,13 @@ export type Line = {
   id: number; file_id: number; row: number; line_no: number | null; school_id: number | null; school: string;
   name: string; spec: string; attributes: string; origin: string; total_qty: number; unit_price: number | null;
   food_code: string; category: string; supplier_id: number | null; supplier: string; map_source: string;
-  map_status: string; note: string; qty: Record<string, number>;
+  map_status: string; note: string; qty: Record<string, number>; suggest_id: number | null;
 };
+export type TableRow = {
+  id: number; region: string; school_id: number | null; school: string; name: string; attributes: string;
+  category: string; supplier_id: number | null; supplier: string; source: string; source_label: string; count: number;
+};
+export type TableChange = { id: number; name: string; school: string; before?: string; after?: string; category?: [string, string]; error?: string };
 export type Supplier = {
   id: number; name: string; category: string; region: string; contact: string; emails: string; cc: string;
   order_unit: string; type: string; note: string; active: boolean;
@@ -132,5 +137,15 @@ export const api = {
   rules: () => req<Rule[]>("/api/rules"),
   addRule: (r: Partial<Rule>) => req("/api/rules", json("POST", r)),
   deleteRule: (id: number) => req(`/api/rules/${id}`, { method: "DELETE" }),
+  table: (p: Record<string, string | number> = {}) =>
+    req<{ total: number; unresolved: number; check: number; matched: number; rows: TableRow[] }>(
+      "/api/mapping-table?" + new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))),
+  patchTable: (id: number, body: { supplier_id?: number; category?: string }) => req<TableRow>(`/api/mapping-table/${id}`, json("PATCH", body)),
+  deleteTable: (id: number) => req(`/api/mapping-table/${id}`, { method: "DELETE" }),
+  importTable: (file: File, apply: boolean) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<{ applied: boolean; changes: TableChange[]; remapped?: number }>(`/api/mapping-table/import?apply=${apply}`, { method: "POST", body: fd });
+  },
   audit: () => req<{ at: string; actor: string; action: string; detail: string }[]>("/api/audit"),
 };
