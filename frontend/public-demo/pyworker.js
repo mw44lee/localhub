@@ -37,10 +37,24 @@ async function init(base, version) {
     console.warn("IDBFS 사용 불가, 새로고침하면 데이터가 사라집니다", e);
   }
   await syncfs(true);
+  // 기본 자료(seed.db)가 새 판으로 바뀌었으면 이 브라우저의 예전 자료를 새 기본 자료로 바꾼다
+  let seedVer = "";
+  try { seedVer = (await (await fetch(`${base}py/seed.ver?v=${version}`, { cache: "no-store" })).text()).trim(); } catch (e) {}
+  const verPath = DATA_DIR + "/seed.ver";
+  const oldVer = FS.analyzePath(verPath).exists ? FS.readFile(verPath, { encoding: "utf8" }).trim() : "";
+  const hasDb = FS.analyzePath(DATA_DIR + "/localhub.db").exists;
+  if (hasDb && seedVer && oldVer !== seedVer) {
+    status("체험판이 새 판으로 바뀌어 기본 자료를 새로 받습니다 (전에 올린 파일은 지워집니다)…");
+    for (const f of ["localhub.db", "localhub.db-wal", "localhub.db-shm"]) {
+      if (FS.analyzePath(DATA_DIR + "/" + f).exists) FS.unlink(DATA_DIR + "/" + f);
+    }
+    postMessage({ type: "reset" });
+  }
   if (!FS.analyzePath(DATA_DIR + "/localhub.db").exists) {
-    status("기본 자료(학교·공급처·학습 기록) 불러오는 중…");
+    status("기본 자료(학교·공급처·매핑 테이블) 불러오는 중…");
     const db = await (await fetch(`${base}py/seed.db?v=${version}`)).arrayBuffer();
     FS.writeFile(DATA_DIR + "/localhub.db", new Uint8Array(db));
+    if (seedVer) FS.writeFile(verPath, seedVer);
     await syncfs(false);
   }
 

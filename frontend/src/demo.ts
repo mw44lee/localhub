@@ -30,6 +30,7 @@ function getWorker(): Worker {
   worker.onmessage = (e) => {
     const m = e.data;
     if (m.type === "status") setStatus({ text: m.text, fatal: false });
+    else if (m.type === "reset") localStorage.clear();   // 새 기본 자료로 바뀌면 고른 작업 월 등도 비운다
     else if (m.type === "fatal") setStatus({ text: "체험판을 시작하지 못했습니다: " + m.text, fatal: true });
     else if (m.type === "response") {
       const p = pending.get(m.id);

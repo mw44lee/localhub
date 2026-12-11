@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로컬허브 수발주관리 · 사용 안내</title>
+<style>
+  :root { --brand:#1f6b4f; --soft:#e7f2ec; --ink:#1d2320; --ink2:#55605a; --line:#d9e0dc; --warn:#fff6dc; --bad:#c0392b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Pretendard","Malgun Gothic",system-ui,sans-serif; color:var(--ink); background:#f6f8f7; line-height:1.75; font-size:16px; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 28px; margin: 0 0 4px; color: var(--brand); }
+  h2 { font-size: 22px; margin: 44px 0 12px; padding-top: 12px; border-top: 2px solid var(--line); }
+  h3 { font-size: 18px; margin: 24px 0 8px; }
+  .lead { color: var(--ink2); margin: 0 0 20px; }
+  .toc { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 22px; }
+  .toc a { color: var(--brand); text-decoration: none; }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; }
+  ol.steps > li { counter-increment: s; position: relative; background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px 14px 58px; margin:10px 0; }
+  ol.steps > li::before { content: counter(s); position:absolute; left:14px; top:13px; width:30px; height:30px; border-radius:50%; background:var(--brand); color:#fff; font-weight:700; text-align:center; line-height:30px; }
+  .btn { display:inline-block; padding:1px 9px; border-radius:6px; background:var(--brand); color:#fff; font-size:14px; font-weight:600; white-space:nowrap; }
+  .menu { display:inline-block; padding:1px 8px; border-radius:6px; background:var(--soft); color:var(--brand); font-weight:600; font-size:14px; white-space:nowrap; }
+  .tip, .warn, .word { border-radius:10px; padding:12px 16px; margin:12px 0; }
+  .tip { background: var(--soft); }
+  .warn { background: var(--warn); }
+  .word { background:#fff; border:1px dashed var(--line); }
+  .tip b:first-child, .warn b:first-child, .word b:first-child { display:block; margin-bottom:2px; }
+  table { border-collapse: collapse; width:100%; background:#fff; font-size:15px; }
+  th, td { border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align: top; }
+  th { background: var(--soft); }
+  .flow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:12px 0; }
+  .flow span { background:#fff; border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-weight:600; }
+  .flow i { color: var(--ink2); font-style: normal; }
+  @media print { body { background:#fff; } .toc { display:none; } h2 { page-break-before: always; } }
+</style>
+</head>
+<body>
+<main>
+<h1>로컬허브 수발주관리 사용 안내</h1>
+<p class="lead">학교에서 받은 발주서 엑셀을 올리면, 공급처(물건을 보내 주는 업체)별 발주서를 만들어 메일로 보내 주는 프로그램입니다.
+처음 쓰는 사람도 이 안내를 위에서부터 차례대로 따라 하면 됩니다.</p>
+
+<div class="toc">
+<b>차례</b>
+<ol>
+  <li><a href="#s0">먼저 알아 둘 말</a></li>
+  <li><a href="#s1">프로그램 켜기</a></li>
+  <li><a href="#s2">한 달 일의 큰 흐름</a></li>
+  <li><a href="#s3">1단계 · 작업 월 만들기</a></li>
+  <li><a href="#s4">2단계 · 발주서 올리기 (① 업로드·파싱 검토)</a></li>
+  <li><a href="#s5">3단계 · 공급처 정하기 (② 공급처 매핑)</a></li>
+  <li><a href="#s6">4단계 · 공급처 발주서 만들기 (③ 발주서 생성)</a></li>
+  <li><a href="#s7">5단계 · 메일 보내기 (④ 메일 발송)</a></li>
+  <li><a href="#s8">매핑 테이블 관리하기</a></li>
+  <li><a href="#s9">기준정보 · 설정</a></li>
+  <li><a href="#s10">이럴 땐 이렇게 (자주 묻는 질문)</a></li>
+</ol>
+</div>
+
+<h2 id="s0">1. 먼저 알아 둘 말</h2>
+<table>
+  <tr><th style="width:150px">말</th><th>뜻</th></tr>
+  <tr><td>발주서</td><td>"이 물건을 이 날짜에 이만큼 보내 주세요"라고 적은 주문서입니다. 학교가 우리에게 보내는 것도, 우리가 공급처에 보내는 것도 발주서입니다.</td></tr>
+  <tr><td>공급처</td><td>우리에게 물건을 대 주는 업체입니다. 예: 선진청과, 풀무원 철원, 농산.</td></tr>
+  <tr><td>작업 월</td><td>지금 처리하는 달입니다. 예: 2026년 12월 → <b>2026-12</b>.</td></tr>
+  <tr><td>주차</td><td>한 달을 일요일~토요일 단위로 나눈 것입니다. 1주차, 2주차…</td></tr>
+  <tr><td>파싱</td><td>프로그램이 엑셀을 읽어서 학교·날짜·품목·수량을 뽑아내는 일입니다.</td></tr>
+  <tr><td>매핑</td><td>품목마다 "이건 어느 공급처에 주문할지"를 짝지어 주는 일입니다.</td></tr>
+  <tr><td>매핑 테이블</td><td>"이 학교의 이 품목은 이 공급처" 라고 적어 둔 표입니다. 10·11월 자료로 미리 만들어 두었고, 사람이 고를 때마다 더 똑똑해집니다.</td></tr>
+  <tr><td>승인</td><td>"확인했어요, 다음 단계로 가도 돼요" 라고 도장을 찍는 일입니다.</td></tr>
+  <tr><td>내부 목록</td><td>쿠팡/택배, 재고처럼 메일을 보내지 않고 엑셀만 만드는 목록입니다.</td></tr>
+</table>
+
+<h2 id="s1">2. 프로그램 켜기</h2>
+<h3>사무실 PC (실제로 일할 때)</h3>
+<ol class="steps">
+  <li>바탕화면의 <b>로컬허브 수발주</b> 아이콘을 두 번 누릅니다.</li>
+  <li>검은 창이 하나 열리고, 몇 초 뒤 인터넷 창이 저절로 열립니다. <br>열리지 않으면 인터넷 창 주소칸에 <b>localhost:8000</b> 을 치고 Enter를 누르세요.</li>
+  <li>일하는 동안 <b>검은 창은 닫지 마세요.</b> 검은 창을 닫으면 프로그램이 꺼집니다. 작은 창으로 내려 두기만 하면 됩니다.</li>
+</ol>
+<h3>체험판 (연습할 때)</h3>
+<p>인터넷 주소 <b>https://mw44lee.github.io/localhub/</b> 로 들어가면 누구나 같은 프로그램을 연습해 볼 수 있습니다.</p>
+<div class="warn"><b>체험판은 연습용입니다</b>
+올린 파일은 그 컴퓨터의 인터넷 창 안에만 저장되고, 메일은 실제로 나가지 않습니다. 사무실 PC보다 조금 느립니다.
+처음 열 때는 준비에 20초쯤 걸립니다. 체험판이 새 판으로 바뀌면 전에 연습한 내용은 지워지고 새 기본 자료로 다시 시작합니다.</div>
+
+<h2 id="s2">3. 한 달 일의 큰 흐름</h2>
+<div class="flow">
+  <span>작업 월 만들기</span><i>→</i>
+  <span>① 발주서 올리기·확인</span><i>→</i>
+  <span>② 공급처 정하기</span><i>→</i>
+  <span>③ 공급처 발주서 만들기</span><i>→</i>
+  <span>④ 메일 보내기</span>
+</div>
+<p>왼쪽 메뉴의 번호(①~④)가 순서입니다. ①과 ②는 <b>한 달에 한 번</b>, ③과 ④는 <b>주차마다</b> 합니다.
+각 단계 위쪽의 <span class="btn">검토 완료 · 승인</span> 을 눌러야 다음 단계로 넘어갈 수 있습니다.</p>
+<div class="tip"><b>언제든 확인하는 곳: 대시보드</b>
+왼쪽 메뉴의 <span class="menu">대시보드</span> 에서 학교별로 파일이 다 올라왔는지, 공급처가 안 정해진 품목이 몇 개인지, 어느 주차를 보냈는지 한눈에 볼 수 있습니다.</div>
+
+<h2 id="s3">4. 1단계 · 작업 월 만들기</h2>
+<ol class="steps">
+  <li>화면 오른쪽 위의 <span class="btn">+ 월 추가</span> 를 누릅니다.</li>
+  <li>달력이 나오면 일할 달(예: 2026년 12월)을 고릅니다.</li>
+  <li><span class="btn">추가</span> 를 누릅니다. 오른쪽 위 <b>작업 월</b> 칸에 2026-12가 보이면 성공입니다.</li>
+</ol>
+<div class="tip"><b>다른 달을 보고 싶을 때</b>
+오른쪽 위 <b>작업 월</b> 칸을 눌러 이미 만든 달을 고르면 됩니다. 같은 달을 또 추가하려 하면 그 달로 바뀌기만 합니다.</div>
+
+<h2 id="s4">5. 2단계 · 발주서 올리기 <small>(① 업로드·파싱 검토)</small></h2>
+<ol class="steps">
+  <li>왼쪽 메뉴에서 <span class="menu">① 업로드·파싱 검토</span> 를 누릅니다.</li>
+  <li>학교에서 받은 발주서 엑셀 파일들을 <b>점선 상자 안으로 끌어다 놓습니다.</b> (상자를 눌러 파일을 골라도 됩니다.) 여러 개를 한꺼번에 올려도 됩니다.</li>
+  <li>아래 <b>업로드된 파일</b> 표에 파일이 한 줄씩 나타납니다. 줄마다 다음을 확인합니다.
+    <ul>
+      <li><b>학교</b> 칸에 학교 이름이 맞게 나왔나요? <br>빨간 테두리에 "— 학교 선택 —"이면 프로그램이 학교를 못 알아본 것이니, 눌러서 직접 골라 주세요.</li>
+      <li><b>기간</b>이 이번 작업 월이 맞나요?</li>
+      <li><b>품목</b> 수가 원래 파일과 비슷한가요?</li>
+    </ul>
+  </li>
+  <li><b>확인 사항</b> 칸의 "경고 ○건"을 누르면 프로그램이 알려 주는 내용을 볼 수 있습니다. 특히 아래 두 가지는 꼭 읽어 보세요.
+    <ul>
+      <li><b>취소 제외</b>: 메모 칸에 "취소"라고 적힌 품목(또는 그날 수량)을 발주에서 뺐다는 뜻입니다.</li>
+      <li><b>취소 메모 확인 필요</b>: "조식취소"처럼 프로그램이 뜻을 확실히 모르는 취소 메모입니다. 빼지 않았으니 직접 확인하세요.</li>
+    </ul>
+  </li>
+  <li>파일을 잘못 올렸으면 그 줄의 <b>삭제</b>를 누르고 다시 올립니다. 같은 파일을 두 번 올리면 한 번만 들어갑니다.</li>
+  <li>모두 맞으면 위쪽의 <span class="btn">검토 완료 · 승인</span> 을 누릅니다.</li>
+</ol>
+<div class="tip"><b>단가를 넣고 싶을 때</b>
+현품설명서나 계약단가 엑셀도 같은 상자에 같이 올리면, 공급처 발주서의 <b>단가</b> 칸이 채워집니다. 안 올리면 단가 칸은 비어 있습니다.</div>
+
+<h2 id="s5">6. 3단계 · 공급처 정하기 <small>(② 공급처 매핑)</small></h2>
+<p>대부분의 품목은 <b>매핑 테이블</b>을 보고 프로그램이 공급처를 자동으로 정해 둡니다. 사람이 할 일은 <b>"입력 필요"</b>로 남은 품목만 정해 주는 것입니다.</p>
+<ol class="steps">
+  <li>왼쪽 메뉴에서 <span class="menu">② 공급처 매핑</span> 을 누릅니다. 처음에는 <b>미매핑만</b>(아직 공급처가 없는 품목)이 보입니다.</li>
+  <li>줄마다 <b>공급처</b> 칸을 눌러 알맞은 공급처를 고릅니다. 고르는 순간 저장됩니다.
+    <ul>
+      <li>오른쪽에 <b>추천: ○○</b>이 보이면 눌러서 그대로 정할 수 있습니다.</li>
+      <li>추천이 있는 줄을 한꺼번에 정하려면 <span class="btn">추천대로 지정</span> 을 누릅니다.</li>
+      <li>여러 줄을 체크한 뒤 위쪽에서 공급처를 골라 <b>으로 지정</b>을 눌러도 됩니다.</li>
+    </ul>
+  </li>
+  <li><b>재고로 쓸 품목</b>은 공급처를 <b>재고</b>로 고릅니다. 재고는 매달 새로 정하는 것이라 다음 달에 저절로 재고가 되지는 않습니다.</li>
+  <li>노란색 <b>테이블 · 확인 필요</b> 표시는 프로그램이 앞뒤 줄을 보고 짐작한 것입니다. 맞는지 한 번 봐 주세요.</li>
+  <li>미매핑이 0이 되면 위쪽의 <span class="btn">검토 완료 · 승인</span> 을 누릅니다.</li>
+</ol>
+<div class="tip"><b>한 번 고르면 다음 달부터는 자동</b>
+여기서 고른 공급처(재고 제외)는 매핑 테이블에 저장되어, 다음 달에 같은 학교의 같은 품목이 오면 저절로 정해집니다.</div>
+
+<h2 id="s6">7. 4단계 · 공급처 발주서 만들기 <small>(③ 발주서 생성)</small></h2>
+<ol class="steps">
+  <li>왼쪽 메뉴에서 <span class="menu">③ 발주서 생성</span> 을 누릅니다.</li>
+  <li>위쪽에서 <b>주차</b>(예: 1주차 12.01~12.05)를 고릅니다. 축산처럼 한 달에 한 번 주문하는 곳은 <b>월간</b>을 고릅니다.</li>
+  <li>공급처 줄의 <b>미리보기</b>를 누르면 만들어질 발주서를 화면에서 먼저 볼 수 있습니다. 학교마다 따로 칸이 나뉘고, 날짜 위에 요일, 오른쪽에 총량·단가가 나옵니다.</li>
+  <li><span class="btn">전체 생성</span> 을 누르면 모든 공급처의 엑셀이 만들어집니다. 한 곳만 만들려면 그 줄의 <b>생성</b>을 누릅니다.</li>
+  <li><b>다운로드</b>로 하나씩, <b>ZIP 다운로드</b>로 한꺼번에 내려받을 수 있습니다.</li>
+</ol>
+<div class="tip"><b>고친 뒤 다시 만들면?</b>
+<b>다시 생성</b>을 누르면 v2, v3처럼 번호가 올라간 새 파일이 생기고, 예전 파일도 남아 있습니다.</div>
+
+<h2 id="s7">8. 5단계 · 메일 보내기 <small>(④ 메일 발송)</small></h2>
+<ol class="steps">
+  <li>왼쪽 메뉴에서 <span class="menu">④ 메일 발송</span> 을 누르고 주차를 고릅니다.</li>
+  <li>공급처마다 <b>받는 사람</b>, <b>제목</b>, <b>첨부 파일</b>이 맞는지 확인합니다. 이메일이 "미등록"인 공급처는 보낼 수 없으니 기준정보에서 이메일을 먼저 넣어야 합니다.</li>
+  <li>모두 맞으면 <b>승인 후 발송</b>을 누릅니다.</li>
+  <li>아래 <b>발송 이력</b>에서 <b>성공</b>/<b>실패</b>를 확인합니다. 실패한 줄은 이유를 읽고 다시 보냅니다.</li>
+</ol>
+<div class="warn"><b>테스트 모드를 꼭 확인하세요</b>
+화면에 "테스트 모드: 모든 메일이 ○○로 갑니다"라고 보이면, 메일은 공급처가 아니라 우리 주소로만 갑니다. 연습이 끝나고 실제로 보낼 때만 테스트 모드를 끕니다(설정 방법은 9번 참고).
+쿠팡/택배, 재고는 내부 목록이라 메일을 보내지 않습니다.</div>
+
+<h2 id="s8">9. 매핑 테이블 관리하기</h2>
+<p>왼쪽 메뉴의 <span class="menu">매핑 테이블</span> 은 "학교·품목 → 공급처" 표입니다. 여기를 미리 채워 두면 ② 단계에서 할 일이 줄어듭니다.</p>
+<table>
+  <tr><th style="width:120px">상태</th><th>뜻</th><th style="width:220px">할 일</th></tr>
+  <tr><td>확정</td><td>공급처가 정해진 줄</td><td>할 일 없음</td></tr>
+  <tr><td>미확정</td><td>예전 자료에서 공급처를 못 찾은 줄</td><td>공급처를 골라 주기</td></tr>
+  <tr><td>확인 필요</td><td>품목구분이 빠져 프로그램이 짐작한 줄</td><td>맞으면 <b>맞음</b>, 틀리면 공급처 고치기</td></tr>
+</table>
+<h3>엑셀로 한꺼번에 고치기</h3>
+<ol class="steps">
+  <li><b>미확정만 엑셀 받기</b>(또는 <b>전체 엑셀 받기</b>)를 누릅니다.</li>
+  <li>받은 엑셀에서 <b>공급처</b> 칸만 고칩니다. 칸을 누르면 고를 수 있는 목록이 나옵니다. <b>ID 칸은 절대 고치지 마세요.</b></li>
+  <li>저장한 뒤 <b>엑셀 올리기</b>를 누르고 파일을 고릅니다.</li>
+  <li>프로그램이 "바뀌는 내용"을 먼저 보여 줍니다. 맞으면 <b>반영</b>을 누릅니다.</li>
+</ol>
+<div class="tip"><b>엑셀을 올리면 기존 표가 지워지나요? → 아니요</b>
+올린 엑셀에서 <b>ID가 같은 줄 중 내용이 바뀐 줄만</b> 고칩니다. 엑셀에서 지운 줄이나 엑셀에 없는 줄은 표에 그대로 남고, ID 없이 새로 적은 줄은 무시됩니다.
+공급처 칸을 비우면 그 줄은 "미확정"으로 돌아갑니다. 줄을 아예 없애려면 화면에서 그 줄의 <b>삭제</b>를 누르세요.</div>
+
+<h2 id="s9">10. 기준정보 · 설정</h2>
+<h3>기준정보</h3>
+<ul>
+  <li><b>공급처</b>: <b>현재 목록 엑셀 받기</b> → 이메일·담당자 등을 고침 → <b>공급처 목록 엑셀 올리기</b>. 바뀌는 내용을 먼저 보여 준 뒤 반영합니다.</li>
+  <li><b>학교</b>: 파일에 학교 이름이 다르게 적혀 오면(예: "화천중고") <b>별칭</b>에 추가해 두면 다음부터 알아봅니다.</li>
+  <li><b>자동 매핑 규칙</b>: 품목구분이나 글자(예: "풀무원")로 추천 공급처를 정하는 규칙입니다. 보통은 건드리지 않아도 됩니다.</li>
+</ul>
+<h3>설정</h3>
+<ul>
+  <li><b>단계별 진행 방식</b>: 단계마다 "담당자 승인 후 진행" 또는 "자동 진행"을 고릅니다. 처음에는 모두 승인 후 진행을 권합니다.</li>
+  <li><b>메일(Gmail) 연결</b>: 화면의 안내대로 Gmail 앱 비밀번호를 만들어 프로그램 폴더의 설정 파일에 적습니다. 비밀번호는 다른 문서나 메신저에 옮겨 적지 마세요.</li>
+</ul>
+
+<h2 id="s10">11. 이럴 땐 이렇게 (자주 묻는 질문)</h2>
+<table>
+  <tr><th style="width:280px">이런 일이 생기면</th><th>이렇게 하세요</th></tr>
+  <tr><td>바탕화면 아이콘을 눌러도 화면이 안 열려요</td><td>검은 창에 빨간 글씨가 있는지 보고, 그 창을 사진으로 찍어 담당자에게 보내 주세요. 인터넷 창 주소칸에 localhost:8000 을 직접 쳐 보세요.</td></tr>
+  <tr><td>학교 칸이 "— 학교 선택 —"으로 나와요</td><td>눌러서 학교를 고르세요. 자주 그러면 기준정보 → 학교 → 별칭에 파일에 적힌 이름을 추가하세요.</td></tr>
+  <tr><td>다음 단계로 안 넘어가요</td><td>앞 단계의 <b>검토 완료 · 승인</b>을 눌렀는지 대시보드의 "진행 단계"에서 확인하세요.</td></tr>
+  <tr><td>승인한 뒤에 고칠 게 생겼어요</td><td>그 단계의 <b>승인 취소</b>를 누르고 고친 뒤 다시 승인하세요. 발주서는 <b>다시 생성</b>하면 됩니다.</td></tr>
+  <tr><td>단가 칸이 비어 있어요</td><td>현품설명서나 계약단가 엑셀을 ① 업로드 화면에 같이 올리세요.</td></tr>
+  <tr><td>체험판 화면이 예전 그대로예요</td><td>Ctrl + F5 를 눌러 새로 고치세요. 그래도 이상하면 위쪽의 <b>체험판 초기화</b>를 누르세요.</td></tr>
+  <tr><td>메일이 공급처에 안 가요</td><td>④ 메일 발송 화면에 "테스트 모드"가 켜져 있는지, 공급처 이메일이 "미등록"은 아닌지 확인하세요.</td></tr>
+</table>
+<p class="lead" style="margin-top:28px">이 안내는 프로그램 왼쪽 메뉴의 <b>사용 안내</b>에서도 언제든 다시 열어 볼 수 있습니다.</p>
+</main>
+</body>
+</html>

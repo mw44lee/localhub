@@ -64,12 +64,33 @@ export default function App() {
     localStorage.setItem("ym", v);
     setYmState(v);
   };
+  // '+ 월 추가'를 누르면 달력(월 선택)이 열린다. 기본값은 가장 최근 작업 월의 다음 달.
+  const [picking, setPicking] = useState(false);
+  const openPicker = () => {
+    const last = [...months].sort().pop();
+    let next = new Date().toISOString().slice(0, 7);
+    if (last) {
+      const [y, m] = last.split("-").map(Number);
+      next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+    }
+    setNewYm(next);
+    setPicking(true);
+  };
   const addMonth = async () => {
+    if (!/^\d{4}-\d{2}$/.test(newYm)) {
+      toast("달력에서 월을 골라 주세요", "bad");
+      return;
+    }
     try {
-      await api.createMonth(newYm);
-      await reload();
+      if (months.includes(newYm)) {
+        toast(`${newYm}은(는) 이미 있는 작업 월입니다. 그 월로 바꿨습니다`, "ok");
+      } else {
+        await api.createMonth(newYm);
+        await reload();
+        toast(`${newYm} 작업 월을 만들었습니다`, "ok");
+      }
       setYm(newYm);
-      toast(`${newYm} 작업 월을 만들었습니다`, "ok");
+      setPicking(false);
     } catch (e) {
       toast(String((e as Error).message), "bad");
     }
@@ -95,6 +116,10 @@ export default function App() {
               </a>
             ))}
           </nav>
+          <a href="guide.html" target="_blank" rel="noopener"
+             className="mx-2 mb-2 block rounded-md border border-line px-3 py-2 text-[13.5px] font-semibold text-brand hover:bg-brand-soft">
+            📘 사용 안내
+          </a>
           <div className="border-t border-line p-3 text-[12px] text-ink-3">교육청 발주서 → 공급처 발주서</div>
         </aside>
         <main className="flex min-w-0 flex-1 flex-col">
@@ -109,8 +134,16 @@ export default function App() {
                   <option key={m} value={m}>{m}</option>
                 ))}
               </Select>
-              <Input value={newYm} onChange={(e) => setNewYm(e.target.value)} className="w-24" placeholder="YYYY-MM" />
-              <Button onClick={addMonth}>+ 월 추가</Button>
+              {picking ? (
+                <>
+                  <input type="month" value={newYm} onChange={(e) => setNewYm(e.target.value)} autoFocus
+                    className="rounded-md border border-line bg-surface px-2 py-1 text-[13px]" aria-label="추가할 월" />
+                  <Button onClick={addMonth}>추가</Button>
+                  <Button kind="ghost" onClick={() => setPicking(false)}>취소</Button>
+                </>
+              ) : (
+                <Button onClick={openPicker}>+ 월 추가</Button>
+              )}
             </div>
           </header>
           <div className="min-h-0 flex-1 overflow-auto p-6">
@@ -125,7 +158,7 @@ export default function App() {
 function NoMonth(): ReactNode {
   return (
     <div className="mx-auto mt-20 max-w-md text-center text-ink-2">
-      오른쪽 위에서 작업 월(예: 2026-11)을 입력하고 <b>+ 월 추가</b>를 눌러 시작하세요.
+      오른쪽 위의 <b>+ 월 추가</b>를 누르고, 달력에서 월을 고른 뒤 <b>추가</b>를 눌러 시작하세요.
     </div>
   );
 }

@@ -45,6 +45,15 @@ def build_seed_db() -> None:
     dst.close()
     shutil.rmtree(tmp, ignore_errors=True)
     print("seed.db", dst_path.stat().st_size // 1024, "KB")
+    write_seed_ver()
+
+
+def write_seed_ver() -> None:
+    """seed.db 내용이 바뀌면 값이 바뀌는 표식. 체험판은 이 값이 달라지면 예전 자료를 새 기본 자료로 바꾼다."""
+    import hashlib
+    h = hashlib.sha256((OUT / "seed.db").read_bytes()).hexdigest()[:16]
+    (OUT / "seed.ver").write_text(h)
+    print("seed.ver", h)
 
 
 def build_app_zip() -> None:
@@ -63,8 +72,13 @@ def build_frontend() -> None:
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
+    # 사용 안내는 frontend/public/guide.html 하나만 고치고, 체험판에는 빌드 때 복사한다
+    import shutil
+    shutil.copyfile(REPO / "frontend" / "public" / "guide.html", REPO / "frontend" / "public-demo" / "guide.html")
     if "--skip-db" not in sys.argv or not (OUT / "seed.db").exists():
         build_seed_db()
+    else:
+        write_seed_ver()
     build_app_zip()
     build_frontend()
     print("완료:", REPO / "frontend" / "dist-demo")
