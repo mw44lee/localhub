@@ -61,7 +61,9 @@ class MapResult:
 
 class MappingContext:
     def __init__(self, db: Session):
-        self.suppliers = {s.id: s for s in db.query(Supplier).filter_by(active=True).all()}
+        from .learn import MONTHLY_DECISION
+        # '재고'처럼 매달 담당자가 정하는 공급처는 자동 매핑·추천에 쓰지 않는다
+        self.suppliers = {s.id: s for s in db.query(Supplier).filter_by(active=True).all() if s.name not in MONTHLY_DECISION}
         self.schools = {s.id: s for s in db.query(School).all()}
         self.by_school: dict[tuple, Counter] = defaultdict(Counter)
         self.by_region: dict[tuple, Counter] = defaultdict(Counter)

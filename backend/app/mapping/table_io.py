@@ -30,7 +30,8 @@ def table_rows(db: Session, only_unresolved: bool = False) -> list[ItemHistory]:
 
 
 def write_table_workbook(db: Session, path: Path, only_unresolved: bool = False) -> Path:
-    sup_names = [s.name for s in db.query(Supplier).filter_by(active=True).order_by(Supplier.id)]
+    from .learn import MONTHLY_DECISION
+    sup_names = [s.name for s in db.query(Supplier).filter_by(active=True).order_by(Supplier.id) if s.name not in MONTHLY_DECISION]
     wb = Workbook()
     ws = wb.active
     ws.title = "매핑테이블"
@@ -149,7 +150,12 @@ def set_table_row(db: Session, h: ItemHistory, supplier_id: int | None, category
 
 def remember(db: Session, item_key: str, name_key: str, school: School | None, name: str, attributes: str,
              category: str, supplier_id: int) -> None:
-    """담당자가 품목에 공급처를 지정하면 매핑 테이블에 기록(미확정 줄은 확정으로 바꾼다)."""
+    """담당자가 품목에 공급처를 지정하면 매핑 테이블에 기록(미확정 줄은 확정으로 바꾼다).
+    '재고'처럼 매달 정하는 공급처는 기록하지 않는다(다음 달에 다시 고른다)."""
+    from .learn import MONTHLY_DECISION
+    sup = db.get(Supplier, supplier_id)
+    if sup and sup.name in MONTHLY_DECISION:
+        return
     sid = school.id if school else None
     h = db.query(ItemHistory).filter_by(item_key=item_key, school_id=sid, supplier_id=supplier_id).first()
     if h:

@@ -20,7 +20,6 @@ CATEGORIES = ["농산", "청과", "수산", "공산", "축산", "잡곡"]
 
 # 메모 칸에 적힌 글자 → 공급처 이름(지역은 학교로 결정)
 _SUPPLIER_TOKENS = [
-    ("재고", "재고"),            # 재고로 쓰는 품목 → 재고 목록(엑셀만)
     ("철원콩나물", "철원콩나물"),
     ("그린아이팜", "그린아이팜"),
     ("풀무원", "풀무원"),
@@ -36,7 +35,11 @@ _SUPPLIER_TOKENS = [
     ("쿠팡", "쿠팡/택배"),
     ("택배", "쿠팡/택배"),
     ("네이버", "쿠팡/택배"),
+    ("재고", "재고"),            # 다른 공급처가 적혀 있으면 그쪽이 우선
 ]
+
+# 매달 담당자가 정하는 공급처: 학습·자동 매핑·기억하지 않는다 (재고 사용 여부는 그때그때 결정)
+MONTHLY_DECISION = {"재고"}
 
 
 def regional(base: str, region: str) -> str:
@@ -252,7 +255,7 @@ def build_mapping_table(db: Session, roots: list[Path]) -> dict:
                 continue
             if "업체별" in str(path.parent) or "축산 발주서 주문완" in str(path.parent):
                 for o in _from_supplier_file(db, path, pf):
-                    if o.supplier not in suppliers:
+                    if o.supplier not in suppliers or o.supplier in MONTHLY_DECISION:
                         continue
                     out_school[(o.school, name_key(o.name))][o.supplier] += 1
                     out_region[(o.region, name_key(o.name))][o.supplier] += 1
@@ -285,7 +288,10 @@ def build_mapping_table(db: Session, roots: list[Path]) -> dict:
     for o, guess in school_rows:
         nk = name_key(o.name)
         c = out_school.get((o.school, nk)) or out_region.get((o.region, nk))
-        found = c.most_common(1)[0][0] if c else (o.supplier if o.supplier in suppliers else "")
+        if c:   # 결과물에 '재고'가 섞여 있으면 재고가 아닌 공급처만 본다
+            c = Counter({k: v for k, v in c.items() if k not in MONTHLY_DECISION}) or None
+        memo = o.supplier if o.supplier in suppliers and o.supplier not in MONTHLY_DECISION else ""
+        found = c.most_common(1)[0][0] if c else memo
         # 품목구분: 적힌 것 → 같은 품목명의 다른 줄 → 공급처의 구분 → 품목명 규칙 → (마지막) 앞뒤 줄 추정
         cat, guessed = o.category, False
         if not cat:

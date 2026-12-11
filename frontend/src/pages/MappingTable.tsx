@@ -26,7 +26,8 @@ export default function MappingTablePage() {
     setSum({ total: r.total, unresolved: r.unresolved, check: r.check, matched: r.matched });
   };
   useEffect(() => {
-    api.suppliers().then((s) => setSups(s.filter((x) => x.active)));
+    // '재고'는 매달 담당자가 정하므로 매핑 테이블에는 넣지 않는다
+    api.suppliers().then((s) => setSups(s.filter((x) => x.active && x.name !== "재고")));
     api.schools().then(setSchools);
   }, []);
   useEffect(() => {

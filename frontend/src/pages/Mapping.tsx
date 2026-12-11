@@ -50,7 +50,9 @@ export default function MappingPage() {
     if (!ids.length || !supplier_id) return;
     try {
       const r = await api.patchLines({ ids, supplier_id, remember: true, apply_same: true });
-      toast(`${r.updated}행을 지정했습니다 (같은 지역의 같은 품목 포함, 다음 달부터 자동 적용)`, "ok");
+      const once = sups.find((s) => s.id === supplier_id)?.name === "재고";
+      toast(once ? `${r.updated}행을 재고로 지정했습니다 (이번 달만 적용, 다음 달에 다시 정합니다)`
+                 : `${r.updated}행을 지정했습니다 (같은 지역의 같은 품목 포함, 다음 달부터 자동 적용)`, "ok");
       refresh();
     } catch (e) {
       toast((e as Error).message, "bad");
