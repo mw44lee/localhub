@@ -135,20 +135,27 @@ def write_workbook(data: SupplierSheetData, path: Path) -> Path:
         label = f"거래처명 : {b.school}" + (f"  ({b.label})" if b.label else "")
         c = ws.cell(r, 1, label)
         c.font = Font(bold=True)
-        for i, d in enumerate(data.dates):
-            wc = ws.cell(r, d0 + i, WEEKDAY[d.weekday()])
-            wc.alignment = Alignment(horizontal="center")
         for col in range(1, ncol + 1):
             ws.cell(r, col).fill = BLOCK_FILL
         r += 1
+        # 머리글 2줄: 위 줄은 날짜 칸에 요일, 아래 줄은 날짜. 고정 칸·총량·단가는 두 줄을 합친다.
+        days = {len(fixed) + 1 + i: WEEKDAY[d.weekday()] for i, d in enumerate(data.dates)}
         headers = fixed + [f"{d.month}.{d.day:02d}" for d in data.dates] + tail
         for i, h in enumerate(headers, start=1):
-            c = ws.cell(r, i, h)
-            c.font = Font(bold=True)
-            c.fill = HEAD_FILL
-            c.border = BORDER
-            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        r += 1
+            top, bottom = ws.cell(r, i), ws.cell(r + 1, i)
+            for c in (top, bottom):
+                c.font = Font(bold=True)
+                c.fill = HEAD_FILL
+                c.border = BORDER
+                c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            if i in days:
+                top.value, bottom.value = days[i], h
+                if days[i] in ("토", "일"):
+                    top.font = Font(bold=True, color="C00000")
+            else:
+                top.value = h
+                ws.merge_cells(start_row=r, start_column=i, end_row=r + 1, end_column=i)
+        r += 2
         for ln in b.lines:
             vals = ([] if internal else [ln.line_no]) + [ln.name, ln.spec, ln.attributes]
             vals += [ln.qty.get(d) for d in data.dates]

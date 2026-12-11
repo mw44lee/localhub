@@ -102,7 +102,12 @@ export default function OrdersPage() {
             {pv.blocks.map((b, i) => (
               <div key={i}>
                 <div className="mb-1 font-semibold">거래처명 : {b.school} {b.label && <span className="text-ink-2">({b.label})</span>}</div>
-                <Table sticky={false} head={["NO", "식품명/상세식품명", "규격/단위", "속성정보", ...pv.dates.map((x) => `${+x.slice(5, 7)}.${x.slice(8)}`), "총량", "단가"]}>
+                <Table sticky={false} head={["NO", "식품명/상세식품명", "규격/단위", "속성정보", ...pv.dates.map((x) => (
+                  <span key={x} className="flex flex-col items-center leading-tight">
+                    <span className={[0, 6].includes(new Date(x).getDay()) ? "text-red-600" : "text-ink-2"}>{"일월화수목금토"[new Date(x).getDay()]}</span>
+                    <span>{`${+x.slice(5, 7)}.${x.slice(8)}`}</span>
+                  </span>
+                )), "총량", "단가"]}>
                   {b.lines.map((l, j) => (
                     <tr key={j}>
                       <td className="num">{l.line_no}</td>
