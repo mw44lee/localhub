@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
+import { IS_DEMO, onDemoStatus, resetDemo, type DemoStatus } from "./demo";
 import { Button, Input, Select, useToast } from "./components/ui";
 import DashboardPage from "./pages/Dashboard";
 import UploadPage from "./pages/Upload";
@@ -95,6 +96,7 @@ export default function App() {
           <div className="border-t border-line p-3 text-[12px] text-ink-3">교육청 발주서 → 공급처 발주서</div>
         </aside>
         <main className="flex min-w-0 flex-1 flex-col">
+          {IS_DEMO && <DemoBar />}
           <header className="flex items-center gap-3 border-b border-line bg-surface px-6 py-3">
             <h1 className="text-[17px] font-semibold">{page.label.replace(/^[①-④]\s*/, "")}</h1>
             <div className="ml-auto flex items-center gap-2">
@@ -122,6 +124,27 @@ function NoMonth(): ReactNode {
   return (
     <div className="mx-auto mt-20 max-w-md text-center text-ink-2">
       오른쪽 위에서 작업 월(예: 2026-11)을 입력하고 <b>+ 월 추가</b>를 눌러 시작하세요.
+    </div>
+  );
+}
+
+// 체험판(GitHub Pages)에서만 보이는 안내 띠
+function DemoBar(): ReactNode {
+  const [st, setSt] = useState<DemoStatus>({ text: "", fatal: false });
+  useEffect(() => onDemoStatus(setSt), []);
+  const reset = () => {
+    if (confirm("이 브라우저에 저장된 체험판 데이터(올린 파일·작업 내용)를 모두 지우고 처음 상태로 돌릴까요?")) resetDemo();
+  };
+  return (
+    <div className={`flex items-center gap-3 px-6 py-2 text-[13px] ${st.fatal ? "bg-bad-soft text-bad" : st.text ? "bg-warn-soft text-warn" : "bg-brand-soft text-brand"}`}>
+      {st.text ? (
+        <span className="font-medium">{st.text}</span>
+      ) : (
+        <span>
+          <b>체험판</b> · 사무실 PC 버전과 같은 프로그램을 브라우저 안에서 실행합니다. 올린 파일과 작업 내용은 <b>이 브라우저에만</b> 저장되고, 메일 발송은 되지 않습니다.
+        </span>
+      )}
+      {!st.text && <button className="ml-auto whitespace-nowrap underline" onClick={reset}>체험판 초기화</button>}
     </div>
   );
 }

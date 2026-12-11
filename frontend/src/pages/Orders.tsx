@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Dashboard, type Order, type Preview } from "../api";
+import { api, download, type Dashboard, type Order, type Preview } from "../api";
 import { useMonth } from "../App";
 import { Badge, Button, Card, Empty, Select, Table, fmtQty, fmtWon, useToast } from "../components/ui";
 
@@ -62,9 +62,7 @@ export default function OrdersPage() {
             <Button kind="primary" disabled={busy || !!blocked || !rows.length} onClick={() => gen()}>
               {busy ? "생성 중…" : "전체 생성"}
             </Button>
-            <a href={`/api/months/${ym}/orders.zip?week_no=${week}`}>
-              <Button disabled={!orders.length}>ZIP 다운로드</Button>
-            </a>
+            <Button disabled={!orders.length} onClick={() => download(`/api/months/${ym}/orders.zip?week_no=${week}`)}>ZIP 다운로드</Button>
           </>
         }
       >
@@ -89,7 +87,7 @@ export default function OrdersPage() {
                   <td className="whitespace-nowrap">
                     <Button kind="ghost" onClick={() => setPvSup(pvSup === r.supplier_id ? 0 : r.supplier_id)}>미리보기</Button>
                     <Button kind="ghost" disabled={busy || !!blocked} onClick={() => gen([r.supplier_id])}>{o ? "다시 생성" : "생성"}</Button>
-                    {o && <a href={`/api/orders/${o.id}/download`}><Button>다운로드</Button></a>}
+                    {o && <Button onClick={() => download(`/api/orders/${o.id}/download`)}>다운로드</Button>}
                   </td>
                 </tr>
               );

@@ -27,3 +27,19 @@
 - 샘플 비교: `.venv\Scripts\python -m tests.golden_nov`. 10월 이력만 학습한 뒤 11월 원본을 처리해 샘플 업체별 파일과 비교합니다.
 - 프론트엔드: `frontend/` (React + Vite + Tailwind). 화면 색·글꼴은 `src/theme/tokens.css` 한 곳에서 바꿉니다. 고친 뒤 `npm run build`를 실행합니다.
 - DB 파일: `data/localhub.db`. 백업은 이 파일을 복사하면 됩니다.
+
+## 브라우저 체험판 (GitHub Pages)
+
+- 주소: https://mw44lee.github.io/localhub/
+- 사무실 PC 버전과 **같은 파이썬 코드**를 브라우저 안에서 실행합니다(Pyodide). 서버가 필요 없습니다.
+- 올린 파일과 작업 내용은 **접속한 사람의 브라우저에만** 저장됩니다. 메일 발송은 되지 않습니다.
+- 처음 접속할 때 파이썬 엔진을 내려받느라 20초 정도 걸립니다.
+- 화면 위 '체험판 초기화'를 누르면 처음 상태(샘플로 학습한 기록만 있는 상태)로 돌아갑니다.
+
+다시 빌드·배포하는 방법:
+
+```
+backend\.venv\Scripts\python scripts\build_demo.py      # frontend\dist-demo 생성
+```
+
+`frontend\dist-demo` 의 내용을 `gh-pages` 브랜치에 올리면 공개 주소가 갱신됩니다.

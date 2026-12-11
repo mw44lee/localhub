@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Rule, type School, type Supplier } from "../api";
+import { api, download, type Rule, type School, type Supplier } from "../api";
 import { useMonth } from "../App";
 import { Badge, Button, Card, Input, Select, Table, useToast } from "../components/ui";
 
@@ -61,7 +61,7 @@ export default function MastersPage() {
         title="공급처"
         actions={
           <>
-            <a href="/api/suppliers/template"><Button>현재 목록 엑셀 받기</Button></a>
+            <Button onClick={() => download("/api/suppliers/template")}>현재 목록 엑셀 받기</Button>
             <Button kind="primary" onClick={() => fileIn.current?.click()}>공급처 목록 엑셀 올리기</Button>
             <input ref={fileIn} type="file" accept=".xlsx" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
           </>

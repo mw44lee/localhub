@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Dashboard, type EmailLog, type Order } from "../api";
+import { api, download, type Dashboard, type EmailLog, type Order } from "../api";
 import { useMonth } from "../App";
 import { Badge, Button, Card, Empty, Table, useToast } from "../components/ui";
 import { WeekSelect } from "./Orders";
@@ -83,7 +83,7 @@ export default function SendPage() {
                 <td><input type="checkbox" disabled={!sendable.includes(o)} checked={sel.has(o.id)} onChange={() => { const s = new Set(sel); s.has(o.id) ? s.delete(o.id) : s.add(o.id); setSel(s); }} /></td>
                 <td className="font-medium">{o.supplier}</td>
                 <td className="text-[12px]">{o.emails || <Badge tone="warn">이메일 미등록 — 기준정보에서 등록</Badge>}</td>
-                <td className="text-[12px]"><a className="underline" href={`/api/orders/${o.id}/download`}>{o.file}</a></td>
+                <td className="text-[12px]"><button className="underline" onClick={() => download(`/api/orders/${o.id}/download`)}>{o.file}</button></td>
                 <td className="num">{o.school_count}</td>
                 <td><Badge tone={o.status === "sent" ? "ok" : o.status === "failed" ? "bad" : "muted"}>{o.status === "sent" ? "발송됨" : o.status === "failed" ? "실패" : "미발송"}</Badge></td>
               </tr>
@@ -92,7 +92,7 @@ export default function SendPage() {
         )}
         {internal.length > 0 && (
           <div className="mt-3 text-[12px] text-ink-2">
-            내부 구매 목록(메일 발송 안 함): {internal.map((o) => <a key={o.id} className="mr-2 underline" href={`/api/orders/${o.id}/download`}>{o.supplier}</a>)}
+            내부 구매 목록(메일 발송 안 함): {internal.map((o) => <button key={o.id} className="mr-2 underline" onClick={() => download(`/api/orders/${o.id}/download`)}>{o.supplier}</button>)}
           </div>
         )}
       </Card>

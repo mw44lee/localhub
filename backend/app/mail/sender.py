@@ -4,8 +4,6 @@
 """
 from __future__ import annotations
 
-import smtplib
-import ssl
 from email.message import EmailMessage
 from email.utils import formataddr
 from pathlib import Path
@@ -78,6 +76,7 @@ def send_order(db: Session, month: OrderMonth, so: SupplierOrder) -> EmailLog:
     log = EmailLog(supplier_order_id=so.id, to_addr=", ".join(to), cc=", ".join(cc), subject=subject,
                    status="sent", test_mode=settings.mail_test_mode)
     try:
+        import smtplib, ssl  # 체험판(브라우저)에는 없어 필요할 때만 불러온다
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as s:
             s.starttls(context=ssl.create_default_context())
             s.login(settings.smtp_user, settings.smtp_password)

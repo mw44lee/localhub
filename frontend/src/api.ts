@@ -1,9 +1,34 @@
 // 백엔드 API 호출 모음. 화면은 이 파일을 통해서만 서버와 통신한다.
 
+import { IS_DEMO, demoFetch } from "./demo";
+
 export class ApiError extends Error {}
 
+// 체험판(브라우저)에서는 서버 대신 파이썬 워커로 보낸다.
+const doFetch = (path: string, init?: RequestInit) => (IS_DEMO ? demoFetch(path, init) : fetch(path, init));
+
+/** 파일 내려받기. 사무실 PC에서는 주소로 바로 받고, 체험판에서는 워커가 만든 파일을 저장한다. */
+export async function download(path: string) {
+  if (!IS_DEMO) {
+    window.location.href = path;
+    return;
+  }
+  const r = await demoFetch(path);
+  if (!r.ok) throw new ApiError(`${r.status} 내려받기 실패`);
+  const cd = r.headers.get("content-disposition") ?? "";
+  const star = /filename\*=utf-8''([^;]+)/i.exec(cd);
+  const plain = /filename="?([^";]+)"?/i.exec(cd);
+  const name = star ? decodeURIComponent(star[1]) : plain ? plain[1] : path.split("/").pop() || "download";
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, init);
+  const r = await doFetch(path, init);
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`;
     try {
