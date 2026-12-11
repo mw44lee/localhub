@@ -129,3 +129,25 @@ def test_supplier_import_preview(tmp_path: Path):
         r = c.post("/api/suppliers/import", files={"file": ("s.xlsx", p.read_bytes(), "x")}).json()
         assert r["applied"] is False
         assert any(ch["name"] == "농산" and "emails" in ch["fields"] for ch in r["changes"])
+
+
+def test_cancellations():
+    from datetime import date
+    from app.parsers.cancel import apply_cancellations
+    from app.parsers.order_parser import ParsedFile, ParsedLine
+    d1, d2 = date(2026, 11, 23), date(2026, 11, 26)
+    pf = ParsedFile(filename="t.xlsx", kind="order")
+    pf.lines = [
+        ParsedLine(row=6, line_no=1, name="양파", total_qty=4, qty_by_date={d1: 2, d2: 2}, extra=["농산", "취소"]),
+        ParsedLine(row=7, line_no=2, name="두부", total_qty=4, qty_by_date={d1: 2, d2: 2}, extra=["공산", "11.26 취소"]),
+        ParsedLine(row=8, line_no=3, name="우유", total_qty=4, qty_by_date={d1: 2, d2: 2}, extra=["공산", "23일 취소"]),
+        ParsedLine(row=9, line_no=4, name="요구르트", total_qty=4, qty_by_date={d1: 2, d2: 2}, extra=["전량취소 서울푸드 수령"]),
+        ParsedLine(row=10, line_no=5, name="빵", total_qty=4, qty_by_date={d1: 2, d2: 2}, extra=["조식취소"]),
+        ParsedLine(row=11, line_no=6, name="감자", total_qty=4, qty_by_date={d1: 2, d2: 2}, extra=["농산"]),
+    ]
+    w = apply_cancellations(pf)
+    names = {ln.name: ln for ln in pf.lines}
+    assert set(names) == {"두부", "우유", "빵", "감자"}
+    assert list(names["두부"].qty_by_date) == [d1] and names["두부"].total_qty == 2
+    assert list(names["우유"].qty_by_date) == [d2]
+    assert sum("확인 필요" in x for x in w) == 1 and sum("취소 제외" in x for x in w) == 4

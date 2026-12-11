@@ -14,6 +14,7 @@ from .mapping.engine import apply_mapping
 from .masters.schools import resolve_school
 from .models import AuditLog, OrderLine, OrderLineQty, OrderMonth, PriceInfo, School, SourceFile
 from .parsers.normalize import item_key, name_key
+from .parsers.cancel import apply_cancellations
 from .parsers.order_parser import ParsedFile, parse_file
 
 _YM = re.compile(r"^\d{4}-\d{2}$")
@@ -62,6 +63,8 @@ def ingest_file(db: Session, month: OrderMonth, src_path: Path, original_name: s
     pf.filename = original_name
     school = resolve_school(db, pf.school) or _school_from_filename(db, original_name)
     warnings = list(pf.warnings)
+    if pf.kind == "order":   # 메모 칸의 '취소' 품목·날짜는 발주에서 뺀다
+        warnings += apply_cancellations(pf)
     if pf.kind in ("order", "hyunpum") and not school:
         warnings.append(f"학교를 알 수 없음: '{pf.school or original_name}' — 기준정보에 학교/별칭을 추가하세요")
     y, mo = map(int, month.ym.split("-"))
