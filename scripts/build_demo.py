@@ -75,6 +75,7 @@ if __name__ == "__main__":
     # 사용 안내는 frontend/public/guide.html 하나만 고치고, 체험판에는 빌드 때 복사한다
     import shutil
     shutil.copyfile(REPO / "frontend" / "public" / "guide.html", REPO / "frontend" / "public-demo" / "guide.html")
+    shutil.copytree(REPO / "frontend" / "public" / "guide", REPO / "frontend" / "public-demo" / "guide", dirs_exist_ok=True)
     if "--skip-db" not in sys.argv or not (OUT / "seed.db").exists():
         build_seed_db()
     else:
