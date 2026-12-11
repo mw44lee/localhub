@@ -1,0 +1,116 @@
+"""파서 단위 테스트 + API 전체 흐름 테스트 (임시 DB 사용).
+
+실행: .venv\\Scripts\\python -m pytest -q tests/test_flow.py
+"""
+import os
+import tempfile
+from datetime import date
+from pathlib import Path
+
+_TMP = tempfile.mkdtemp(prefix="localhub_test_")
+os.environ["DATA_DIR"] = _TMP
+os.environ["SMTP_USER"] = ""
+os.environ["SMTP_PASSWORD"] = ""
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.config import PROJECT_DIR  # noqa: E402
+from app.export.weeks import weeks_of_month  # noqa: E402
+from app.main import app  # noqa: E402
+from app.parsers.normalize import parse_mmdd, to_qty  # noqa: E402
+from app.parsers.order_parser import parse_file  # noqa: E402
+
+NOV = PROJECT_DIR / "11월 발주서"
+DONGSONG = NOV / "철원/동송초/동송초등학교_발주서_20261021164833.xlsx"
+DONGSONG_H = NOV / "철원/동송초/동송초등학교_현품설명서_20261021164831.xlsx"
+HWACHEON_B = NOV / "화천/화천고/발주서/화천중고 11월 발주서(공산품).xlsx"
+
+
+def test_normalize():
+    assert parse_mmdd("11.199999999999999") == (11, 20)
+    assert parse_mmdd(11.02) == (11, 2)
+    assert parse_mmdd(10.1) == (10, 10)
+    assert parse_mmdd("10.10") == (10, 10)
+    assert to_qty(0.29999999999999999) == 0.3
+    assert to_qty("") == 0
+
+
+def test_weeks():
+    w = weeks_of_month("2026-10")
+    assert (w[0].start, w[0].end) == (date(2026, 10, 1), date(2026, 10, 3))
+    assert w[1].start == date(2026, 10, 4) and len(w) == 5
+    n = weeks_of_month("2026-11")
+    assert (n[0].start, n[0].end) == (date(2026, 11, 1), date(2026, 11, 7))
+
+
+def test_parse_standard_and_custom():
+    pf = parse_file(DONGSONG)
+    assert pf.kind == "order" and pf.fmt == "A" and pf.school == "동송초등학교"
+    assert pf.period_start == date(2026, 11, 2) and len(pf.lines) > 150
+    assert not pf.warnings  # 원본은 날짜별 합계 = 총량
+    b = parse_file(HWACHEON_B)
+    assert b.fmt == "B" and b.school == "화천고등학교" and b.meal == "중식"
+    assert all(d.month == 11 for d in b.dates)
+    h = parse_file(DONGSONG_H)
+    assert h.kind == "hyunpum" and h.lines[0].food_code.isdigit()
+
+
+def test_api_flow():
+    with TestClient(app) as c:
+        assert c.post("/api/months", json={"ym": "2026-11"}).status_code == 200
+        files = [("files", (p.name, p.read_bytes(), "application/octet-stream")) for p in (DONGSONG, DONGSONG_H)]
+        r = c.post("/api/months/2026-11/files", files=files)
+        assert r.status_code == 200, r.text
+        res = r.json()
+        assert res[0]["kind"] == "order" and res[1]["kind"] == "hyunpum"
+        # 같은 파일 다시 올리면 중복 없이 기존 것
+        r2 = c.post("/api/months/2026-11/files", files=[("files", (DONGSONG.name, DONGSONG.read_bytes(), "x"))])
+        assert r2.json()[0]["id"] == res[0]["id"]
+
+        d = c.get("/api/months/2026-11/dashboard").json()
+        assert d["totals"]["files"] == 1 and d["totals"]["lines"] > 150
+
+        # 승인 전에는 생성 불가
+        assert c.post("/api/months/2026-11/generate", json={"week_no": 3}).status_code == 409
+        assert c.post("/api/months/2026-11/approvals", json={"stage": "parse"}).status_code == 200
+        # 미매핑이 있으면 매핑 승인 불가 → 모두 지정
+        un = c.get("/api/months/2026-11/lines", params={"status": "unmapped"}).json()
+        sups = {s["name"]: s["id"] for s in c.get("/api/suppliers").json()}
+        if un:
+            assert c.post("/api/months/2026-11/approvals", json={"stage": "mapping"}).status_code == 409
+            r = c.patch("/api/lines", json={"ids": [x["id"] for x in un], "supplier_id": sups["쿠팡/택배"]})
+            assert r.status_code == 200
+        assert c.post("/api/months/2026-11/approvals", json={"stage": "mapping"}).status_code == 200
+        # 승인 후 수정 불가
+        any_line = c.get("/api/months/2026-11/lines").json()[0]
+        assert c.patch("/api/lines", json={"ids": [any_line["id"]], "supplier_id": sups["농산"]}).status_code == 409
+
+        made = c.post("/api/months/2026-11/generate", json={"week_no": 3}).json()
+        assert made and all(m["school_count"] == 1 for m in made)
+        dl = c.get(f"/api/orders/{made[0]['id']}/download")
+        assert dl.status_code == 200 and dl.content[:2] == b"PK"
+        assert c.get("/api/months/2026-11/orders.zip", params={"week_no": 3}).status_code == 200
+
+        # 발송: 승인 전 차단 → 승인 후에도 메일 설정이 없으면 차단(실제 발송 없음)
+        ext = [m for m in made if m["supplier_type"] == "external"]
+        r = c.post("/api/months/2026-11/send", json={"order_ids": [ext[0]["id"]]}).json()
+        assert r[0]["status"] == "blocked" and "승인" in r[0]["error"]
+        assert c.post("/api/months/2026-11/approvals", json={"stage": "send", "week_no": 3}).status_code == 200
+        r = c.post("/api/months/2026-11/send", json={"order_ids": [ext[0]["id"]]}).json()
+        assert r[0]["status"] == "blocked" and "SMTP" in r[0]["error"]
+        internal = [m for m in made if m["supplier_type"] == "internal"]
+        if internal:
+            r = c.post("/api/months/2026-11/send", json={"order_ids": [internal[0]["id"]]}).json()
+            assert r[0]["status"] == "blocked"
+
+
+def test_supplier_import_preview(tmp_path: Path):
+    from app.masters.suppliers_io import INITIAL_ROWS, write_supplier_workbook
+
+    rows = [list(r) for r in INITIAL_ROWS]
+    rows[4][4] = "nongsan@example.com"
+    p = write_supplier_workbook(tmp_path / "s.xlsx", rows)
+    with TestClient(app) as c:
+        r = c.post("/api/suppliers/import", files={"file": ("s.xlsx", p.read_bytes(), "x")}).json()
+        assert r["applied"] is False
+        assert any(ch["name"] == "농산" and "emails" in ch["fields"] for ch in r["changes"])

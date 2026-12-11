@@ -1,0 +1,55 @@
+/*
+  디자인 토큰 — 화면 스타일을 바꾸려면 이 파일의 값만 고치면 됩니다.
+  (색, 글꼴, 모서리, 그림자, 간격)
+*/
+:root {
+  --font-sans: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+
+  --color-bg: #f5f4ef;          /* 바탕 */
+  --color-surface: #ffffff;     /* 카드 */
+  --color-surface-2: #f0efe8;   /* 보조 면(표 머리 등) */
+  --color-line: #dcdad0;        /* 테두리 */
+  --color-ink: #1f2a24;         /* 본문 글자 */
+  --color-ink-2: #5d675f;       /* 보조 글자 */
+  --color-ink-3: #8b938c;
+
+  --color-brand: #2f5d50;       /* 로컬허브 주색 */
+  --color-brand-ink: #ffffff;
+  --color-brand-soft: #e3ede8;
+
+  --color-ok: #2e7d4f;
+  --color-ok-soft: #e2f2e8;
+  --color-warn: #b26a00;
+  --color-warn-soft: #fbefd9;
+  --color-bad: #b3261e;
+  --color-bad-soft: #f9e1df;
+  --color-info: #2b5c9e;
+  --color-info-soft: #e3ecf8;
+
+  --radius: 10px;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 1px 1px rgb(0 0 0 / 0.03);
+  --sidebar-w: 220px;
+}
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --color-bg: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-surface-2: var(--color-surface-2);
+  --color-line: var(--color-line);
+  --color-ink: var(--color-ink);
+  --color-ink-2: var(--color-ink-2);
+  --color-ink-3: var(--color-ink-3);
+  --color-brand: var(--color-brand);
+  --color-brand-ink: var(--color-brand-ink);
+  --color-brand-soft: var(--color-brand-soft);
+  --color-ok: var(--color-ok);
+  --color-ok-soft: var(--color-ok-soft);
+  --color-warn: var(--color-warn);
+  --color-warn-soft: var(--color-warn-soft);
+  --color-bad: var(--color-bad);
+  --color-bad-soft: var(--color-bad-soft);
+  --color-info: var(--color-info);
+  --color-info-soft: var(--color-info-soft);
+  --radius-card: var(--radius);
+}

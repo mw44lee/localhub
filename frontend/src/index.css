@@ -1,0 +1,21 @@
+@import "tailwindcss";
+@import "./theme/tokens.css";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+table {
+  border-collapse: collapse;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
