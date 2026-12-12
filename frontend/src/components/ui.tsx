@@ -26,7 +26,7 @@ export function Button({ kind = "default", className = "", ...p }: React.ButtonH
   return (
     <button
       {...p}
-      className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${k} ${className}`}
+      className={`whitespace-nowrap inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${k} ${className}`}
     />
   );
 }

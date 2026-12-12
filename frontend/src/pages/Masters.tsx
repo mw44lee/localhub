@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, download, type Rule, type School, type Supplier } from "../api";
 import { useMonth } from "../App";
-import { Badge, Button, Card, Input, Select, Table, useToast } from "../components/ui";
+import { SupplierManager } from "../components/SupplierManager";
+import { Button, Card, Input, Select, Table, useToast } from "../components/ui";
 
 type Changes = Awaited<ReturnType<typeof api.importSuppliers>>;
 const FIELD: Record<string, string> = { category: "품목구분", region: "지역", contact: "담당자", emails: "이메일", cc: "참조", order_unit: "발주단위", type: "유형", note: "비고", active: "사용" };
@@ -82,21 +83,8 @@ export default function MastersPage() {
             <div className="flex gap-2"><Button kind="primary" onClick={applyImport} disabled={!pending.res.changes.length}>반영</Button><Button onClick={() => setPending(null)}>취소</Button></div>
           </div>
         )}
-        <Table head={["상호", "품목구분", "지역", "이메일", "참조", "발주단위", "유형", "비고"]}>
-          {sups.map((s) => (
-            <tr key={s.id} className={s.active ? "" : "text-ink-3 line-through"}>
-              <td className="font-medium">{s.name}</td>
-              <td>{s.category}</td>
-              <td>{s.region}</td>
-              <td className="text-[12px]">{s.emails || (s.type === "external" ? <Badge tone="warn">미등록</Badge> : "-")}</td>
-              <td className="text-[12px]">{s.cc}</td>
-              <td>{s.order_unit === "monthly" ? "월" : "주"}</td>
-              <td>{s.type === "internal" ? <Badge tone="brand">내부</Badge> : <Badge>외부</Badge>}</td>
-              <td className="text-[12px] text-ink-2">{s.note}</td>
-            </tr>
-          ))}
-        </Table>
-        <p className="mt-2 text-[12px] text-ink-3">이메일·지역 등은 엑셀 목록으로 관리합니다. '현재 목록 엑셀 받기'로 받은 파일을 고쳐서 다시 올리면 바뀐 내용을 보여준 뒤 반영합니다.</p>
+        <SupplierManager sups={sups} onChanged={refresh} />
+        <p className="mt-2 text-[12px] text-ink-3">품목구분이 같은 공급처끼리만 매핑 화면의 고르기 칸에 나옵니다. 여러 곳을 한꺼번에 고칠 때는 '현재 목록 엑셀 받기'로 받은 파일을 고쳐 다시 올리세요.</p>
       </Card>
 
       <Card title="자동 매핑 규칙">
@@ -124,7 +112,7 @@ export default function MastersPage() {
             ? <Input placeholder="예: 청정원" value={nr.keyword} onChange={(e) => setNr({ ...nr, keyword: e.target.value })} />
             : <Select value={nr.category} onChange={(e) => setNr({ ...nr, category: e.target.value })}><option value="">품목구분</option>{["농산", "청과", "수산", "공산", "축산", "잡곡"].map((c) => <option key={c}>{c}</option>)}</Select>}
           <Select value={nr.region} onChange={(e) => setNr({ ...nr, region: e.target.value })}><option value="">전체 지역</option><option>철원</option><option>화천</option></Select>
-          <Select value={nr.supplier_id} onChange={(e) => setNr({ ...nr, supplier_id: Number(e.target.value) })}><option value={0}>공급처</option>{sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
+          <Select value={nr.supplier_id} onChange={(e) => setNr({ ...nr, supplier_id: Number(e.target.value) })}><option value={0}>공급처</option>{sups.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
           <Button kind="primary" disabled={!nr.supplier_id || !(nr.keyword || nr.category)} onClick={addRule}>규칙 추가</Button>
         </div>
       </Card>

@@ -18,6 +18,7 @@ from ..export.supplier_workbook import collect, generate
 from ..export.weeks import weeks_of_month
 from ..mail.sender import MailNotConfigured, mail_status, send_order
 from ..mapping.engine import apply_mapping
+from ..mapping.options import CATEGORIES, STOCK, resolve_supplier, split_categories
 from ..mapping.table_io import SOURCE_LABEL, apply_table_workbook, remember, set_table_row, write_table_workbook
 from ..masters.suppliers_io import diff_and_apply, read_supplier_workbook, write_supplier_workbook
 from ..models import (AuditLog, EmailLog, ItemHistory, MappingRule, OrderLine, OrderMonth, School, SourceFile,
@@ -91,7 +92,8 @@ def dashboard(ym: str, db: Session = Depends(get_db)):
     files = db.query(SourceFile).filter_by(month_id=m.id).all()
     lines = db.query(OrderLine).filter_by(month_id=m.id).all()
     schools = db.query(School).order_by(School.region, School.name).all()
-    sups = db.query(Supplier).filter_by(active=True).all()
+    used = {ln.supplier_id for ln in lines}
+    sups = [s for s in db.query(Supplier).all() if s.active or s.id in used]
     weeks = weeks_of_month(ym)
 
     by_school = defaultdict(lambda: {"files": 0, "lines": 0, "warnings": 0, "unmapped": 0})
@@ -237,7 +239,7 @@ def _line_dict(ln: OrderLine) -> dict:
         "total_qty": ln.total_qty, "unit_price": ln.unit_price, "food_code": ln.food_code,
         "category": ln.category, "supplier_id": ln.supplier_id, "supplier": ln.supplier.name if ln.supplier else "",
         "map_source": ln.map_source, "map_status": ln.map_status, "note": ln.note,
-        "suggest_id": ln.suggest_supplier_id,
+        "suggest_id": ln.suggest_supplier_id, "stock_ok": bool(ln.stock_ok),
         "qty": {str(q.date): q.qty for q in sorted(ln.qtys, key=lambda q: q.date)},
     }
 
@@ -264,10 +266,41 @@ def list_lines(ym: str, status: str = "", school_id: int = 0, supplier_id: int =
     return [_line_dict(ln) for ln in lines]
 
 
+def _set_stock(db: Session, items: dict, on: bool, month_ids: list[int]) -> None:
+    """(품목, 학교) → 예시 줄. '재고 사용' 표시를 매핑 테이블과 해당 달의 같은 품목에 함께 반영한다."""
+    stock_id = db.query(Supplier.id).filter_by(name=STOCK).scalar()
+    back: list[OrderLine] = []
+    for (key, school_id), x in items.items():
+        rows = db.query(ItemHistory).filter_by(item_key=key, school_id=school_id).all()
+        for h in rows:
+            h.stock_ok = on
+        if not rows and on:   # 테이블에 아직 없는 품목: 공급처 미확정으로 적어 두고 표시를 기억한다
+            db.add(ItemHistory(item_key=key, name_key=name_key(x.name), school_id=school_id,
+                               region=x.school.region if x.school else "", name=x.name, attributes=x.attributes,
+                               category=x.category, stock_ok=True,
+                               supplier_id=x.supplier_id if x.supplier_id != stock_id else None,
+                               source="manual" if x.supplier_id and x.supplier_id != stock_id else "unresolved"))
+        for ln in db.query(OrderLine).filter(OrderLine.item_key == key, OrderLine.school_id == school_id,
+                                             OrderLine.month_id.in_(month_ids)):
+            ln.stock_ok = on
+            if not on and ln.supplier_id == stock_id:   # 재고로 정해 둔 줄은 매핑 테이블의 공급처로 되돌린다
+                ln.supplier_id, ln.map_source, ln.map_status = None, "", "unmapped"
+                back.append(ln)
+    db.flush()
+    if back:
+        apply_mapping(db, back)
+
+
+def _open_months(db: Session) -> list[OrderMonth]:
+    """매핑 승인 전이라 공급처를 고칠 수 있는 달"""
+    return [m for m in db.query(OrderMonth).all() if not is_approved(db, m, "mapping")]
+
+
 class LinesPatch(BaseModel):
     ids: list[int]
     supplier_id: int | None = None
     category: str | None = None
+    stock_ok: bool | None = None   # 재고 사용 가능 여부 (매핑 테이블에도 기억)
     note: str | None = None
     remember: bool = True          # 이력에 저장해 다음 달 자동 매핑
     apply_same: bool = True        # 같은 달의 같은 품목(학교 무관, 같은 지역)도 함께 변경
@@ -281,22 +314,46 @@ def patch_lines(body: LinesPatch, db: Session = Depends(get_db)):
     m = db.get(OrderMonth, lines[0].month_id)
     if is_approved(db, m, "mapping"):
         raise HTTPException(409, "매핑 검토가 승인되어 수정할 수 없습니다. 먼저 승인을 취소하세요.")
+    target_sup = db.get(Supplier, body.supplier_id) if body.supplier_id else None
+    if body.supplier_id and (not target_sup or not target_sup.active):
+        raise HTTPException(400, "사용할 수 없는 공급처입니다")
+    to_stock = bool(target_sup and target_sup.name == STOCK)
+    if to_stock and not all(ln.stock_ok or body.stock_ok for ln in lines):
+        raise HTTPException(400, "'재고 사용'을 켠 품목만 재고로 정할 수 있습니다")
+    if body.category and body.category not in CATEGORIES:
+        raise HTTPException(400, f"알 수 없는 품목구분: {body.category}")
+    stock_id = db.query(Supplier.id).filter_by(name=STOCK).scalar()
+
+    if body.stock_ok is not None:
+        _set_stock(db, {(ln.item_key, ln.school_id): ln for ln in lines}, body.stock_ok, [m.id])
+
     targets = list(lines)
-    if body.apply_same and body.supplier_id is not None:
+    if body.apply_same and (body.supplier_id is not None or body.category is not None):
         keys = {(ln.item_key, ln.school.region if ln.school else "") for ln in lines}
         more = db.query(OrderLine).filter(OrderLine.month_id == m.id, OrderLine.map_status != "confirmed",
                                           OrderLine.item_key.in_([k for k, _ in keys])).all()
-        targets += [x for x in more if (x.item_key, x.school.region if x.school else "") in keys and x not in targets]
+        targets += [x for x in more if (x.item_key, x.school.region if x.school else "") in keys and x not in targets
+                    and (x.stock_ok or not to_stock)]
     for ln in targets:
+        before = ln.supplier_id
+        if body.category is not None:
+            ln.category = body.category
         if body.supplier_id is not None:
             ln.supplier_id = body.supplier_id or None
             ln.map_source, ln.map_status = "manual", ("confirmed" if body.supplier_id else "unmapped")
-        if body.category is not None:
-            ln.category = body.category
+            if not ln.category and target_sup and not to_stock and len(split_categories(target_sup.category)) == 1:
+                ln.category = split_categories(target_sup.category)[0]
+        elif body.category is not None and not (before == stock_id and ln.stock_ok):
+            # 품목구분을 고르면: 공급처가 한 곳뿐이면 바로 지정, 구분과 안 맞는 공급처는 비운다
+            ln.supplier_id = resolve_supplier(db, body.category, before)
+            if ln.supplier_id != before:
+                ln.map_source, ln.map_status = "manual", ("confirmed" if ln.supplier_id else "unmapped")
         if body.note is not None and ln in lines:
             ln.note = body.note
-        if body.remember and body.supplier_id:
-            remember(db, ln.item_key, name_key(ln.name), ln.school, ln.name, ln.attributes, ln.category, body.supplier_id)
+        changed = body.supplier_id is not None or ln.supplier_id != before
+        if body.remember and changed and ln.supplier_id:
+            remember(db, ln.item_key, name_key(ln.name), ln.school, ln.name, ln.attributes, ln.category, ln.supplier_id,
+                     bool(ln.stock_ok))
     audit(db, "map_lines", f"{len(targets)}행 → supplier {body.supplier_id} / category {body.category}")
     db.commit()
     return {"updated": len(targets), "lines": [_line_dict(x) for x in targets]}
@@ -511,10 +568,121 @@ def list_suppliers(db: Session = Depends(get_db)):
     return [_sup_dict(s) for s in db.query(Supplier).order_by(Supplier.active.desc(), Supplier.id).all()]
 
 
+class SupplierIn(BaseModel):
+    name: str
+    categories: list[str]
+    region: str = "전체"
+    contact: str = ""
+    emails: str = ""
+    cc: str = ""
+    order_unit: str = "weekly"
+    type: str = "external"
+    note: str = ""
+
+
+def _fill_supplier(db: Session, s: Supplier, body: SupplierIn) -> None:
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(400, "상호를 입력해 주세요")
+    same = db.query(Supplier).filter(Supplier.name == name, Supplier.id != (s.id or 0)).first()
+    if same:
+        raise HTTPException(409, f"'{name}'은(는) 이미 있습니다" + ("" if same.active else " (삭제된 공급처 목록에서 되살리세요)"))
+    if s.name == STOCK and name != STOCK:
+        raise HTTPException(400, "'재고'는 이름을 바꿀 수 없습니다")
+    cats = [c for c in CATEGORIES if c in body.categories]
+    if not cats:
+        raise HTTPException(400, "품목구분을 한 개 이상 골라 주세요")
+    if body.region not in ("전체", "철원", "화천") or body.order_unit not in ("weekly", "monthly") or body.type not in ("external", "internal"):
+        raise HTTPException(400, "지역·발주단위·유형 값이 올바르지 않습니다")
+    for label, text in (("이메일", body.emails), ("참조", body.cc)):
+        bad = [x for x in text.replace(";", ",").split(",") if x.strip() and ("@" not in x or " " in x.strip())]
+        if bad:
+            raise HTTPException(400, f"{label} 주소를 확인해 주세요: {bad[0].strip()}")
+    s.name = name
+    if set(cats) != set(split_categories(s.category or "")):   # '공산(풀무원)'처럼 적힌 설명은 구분이 같으면 그대로 둔다
+        s.category = ",".join(cats)
+    s.region, s.contact, s.order_unit, s.type, s.note = body.region, body.contact.strip(), body.order_unit, body.type, body.note.strip()
+    s.emails, s.cc = body.emails.replace(";", ",").strip(), body.cc.replace(";", ",").strip()
+    s.template = "courier" if s.type == "internal" else "standard"
+
+
+def _supplier(db: Session, sid: int) -> Supplier:
+    s = db.get(Supplier, sid)
+    if not s:
+        raise HTTPException(404, "공급처가 없습니다")
+    return s
+
+
+@router.post("/suppliers")
+def add_supplier(body: SupplierIn, db: Session = Depends(get_db)):
+    s = Supplier(name="", active=True)
+    _fill_supplier(db, s, body)
+    db.add(s)
+    audit(db, "add_supplier", s.name)
+    db.commit()
+    return _sup_dict(s)
+
+
+@router.put("/suppliers/{sid}")
+def edit_supplier(sid: int, body: SupplierIn, db: Session = Depends(get_db)):
+    s = _supplier(db, sid)
+    before = s.name
+    _fill_supplier(db, s, body)
+    audit(db, "edit_supplier", before if before == s.name else f"{before} → {s.name}")
+    db.commit()
+    return _sup_dict(s)
+
+
+@router.get("/suppliers/{sid}/usage")
+def supplier_usage(sid: int, db: Session = Depends(get_db)):
+    """삭제 전에 보여 줄 사용 현황"""
+    _supplier(db, sid)
+    open_ids = [m.id for m in _open_months(db)]
+    lines = db.query(OrderLine).filter_by(supplier_id=sid)
+    return {"table": db.query(ItemHistory).filter_by(supplier_id=sid).count(),
+            "open_lines": lines.filter(OrderLine.month_id.in_(open_ids)).count(),
+            "lines": lines.count(), "orders": db.query(SupplierOrder).filter_by(supplier_id=sid).count()}
+
+
+@router.delete("/suppliers/{sid}")
+def delete_supplier(sid: int, db: Session = Depends(get_db)):
+    """쓴 적이 없으면 완전히 지우고, 쓴 적이 있으면 목록에서만 뺀다(지난 발주 기록 보존, 되살리기 가능)."""
+    s = _supplier(db, sid)
+    if s.name == STOCK:
+        raise HTTPException(400, "'재고'는 프로그램이 쓰는 항목이라 삭제할 수 없습니다")
+    u = supplier_usage(sid, db)
+    open_ids = [m.id for m in _open_months(db)]
+    for ln in db.query(OrderLine).filter(OrderLine.supplier_id == sid, OrderLine.month_id.in_(open_ids)):
+        ln.supplier_id, ln.map_source, ln.map_status = None, "", "unmapped"   # 아직 승인 전인 달은 다시 고르게 한다
+    db.query(OrderLine).filter_by(suggest_supplier_id=sid).update({"suggest_supplier_id": None})
+    db.flush()
+    db.expire_all()
+    gone = not (u["table"] or u["orders"] or u["lines"] - u["open_lines"])
+    audit(db, "delete_supplier", s.name + ("" if gone else " (사용 안 함)"))
+    if gone:
+        db.delete(s)
+    else:
+        s.active = False
+    db.commit()
+    _remap_open_months(db)
+    return {"deleted": gone, **u}
+
+
+@router.post("/suppliers/{sid}/restore")
+def restore_supplier(sid: int, db: Session = Depends(get_db)):
+    s = _supplier(db, sid)
+    s.active, s.note = True, s.note.replace("사용안함", "").strip()
+    audit(db, "restore_supplier", s.name)
+    db.commit()
+    _remap_open_months(db)
+    return _sup_dict(s)
+
+
 @router.get("/suppliers/template")
 def supplier_template(db: Session = Depends(get_db)):
     rows = [[s.name, s.category, s.region, s.contact, s.emails, s.cc, "월" if s.order_unit == "monthly" else "주",
-             "내부" if s.type == "internal" else "외부", s.note] for s in db.query(Supplier).order_by(Supplier.id).all()]
+             "내부" if s.type == "internal" else "외부",
+             s.note if s.active or "사용안함" in s.note else f"{s.note} 사용안함".strip()] for s in db.query(Supplier).order_by(Supplier.id).all()]
     path = settings.data_dir / "공급처목록_현재.xlsx"
     write_supplier_workbook(path, rows)
     return FileResponse(path, filename="공급처목록.xlsx")
@@ -581,10 +749,10 @@ def audit_log(limit: int = 100, db: Session = Depends(get_db)):
 def _remap_open_months(db: Session) -> int:
     """매핑 테이블이 바뀌면, 매핑 승인 전인 달의 (담당자 확정이 아닌) 품목을 다시 매핑한다."""
     n = 0
-    for m in db.query(OrderMonth).all():
-        if is_approved(db, m, "mapping"):
-            continue
-        lines = db.query(OrderLine).filter(OrderLine.month_id == m.id, OrderLine.map_status != "confirmed").all()
+    for m in _open_months(db):
+        # 담당자가 손댄 줄(manual)은 비워 둔 것도 그대로 둔다
+        lines = db.query(OrderLine).filter(OrderLine.month_id == m.id, OrderLine.map_status != "confirmed",
+                                           OrderLine.map_source != "manual").all()
         n += sum(apply_mapping(db, lines).values())
     return n
 
@@ -593,22 +761,26 @@ def _table_dict(h: ItemHistory) -> dict:
     return {"id": h.id, "region": h.region, "school_id": h.school_id, "school": h.school.name if h.school else "",
             "name": h.name, "attributes": h.attributes, "category": h.category,
             "supplier_id": h.supplier_id, "supplier": h.supplier.name if h.supplier else "",
-            "source": h.source, "source_label": SOURCE_LABEL.get(h.source, h.source), "count": h.count}
+            "source": h.source, "source_label": SOURCE_LABEL.get(h.source, h.source), "count": h.count,
+            "stock_ok": bool(h.stock_ok)}
 
 
 @router.get("/mapping-table")
 def mapping_table(status: str = "", school_id: int = 0, supplier_id: int = 0, q: str = "", limit: int = 300,
                   db: Session = Depends(get_db)):
     base = db.query(ItemHistory)
-    summary = {"total": base.count(), "unresolved": base.filter(ItemHistory.supplier_id.is_(None)).count(),
+    # 삭제한 공급처로 적힌 줄도 다시 골라야 하므로 '미확정'으로 센다
+    gone = [x for (x,) in db.query(Supplier.id).filter_by(active=False)]
+    no_sup = ItemHistory.supplier_id.is_(None) | ItemHistory.supplier_id.in_(gone)
+    summary = {"total": base.count(), "unresolved": base.filter(no_sup).count(),
                "check": base.filter(ItemHistory.source == "inferred").count()}
     query = db.query(ItemHistory)
     if status == "unresolved":
-        query = query.filter(ItemHistory.supplier_id.is_(None))
+        query = query.filter(no_sup)
     elif status == "check":
         query = query.filter(ItemHistory.source == "inferred")
     elif status == "resolved":
-        query = query.filter(ItemHistory.supplier_id.is_not(None))
+        query = query.filter(~no_sup)
     if school_id:
         query = query.filter(ItemHistory.school_id == school_id)
     if supplier_id:
@@ -623,6 +795,7 @@ def mapping_table(status: str = "", school_id: int = 0, supplier_id: int = 0, q:
 class TablePatch(BaseModel):
     supplier_id: int | None = None
     category: str | None = None
+    stock_ok: bool | None = None
 
 
 @router.patch("/mapping-table/{hid}")
@@ -631,8 +804,27 @@ def patch_table_row(hid: int, body: TablePatch, db: Session = Depends(get_db)):
     if not h:
         raise HTTPException(404, "매핑 테이블 줄을 찾을 수 없습니다")
     before = h.supplier.name if h.supplier else "(미확정)"
-    sid = h.supplier_id if body.supplier_id is None else (body.supplier_id or None)
-    h = set_table_row(db, h, sid, h.category if body.category is None else body.category)
+    if body.category and body.category not in CATEGORIES:
+        raise HTTPException(400, f"알 수 없는 품목구분: {body.category}")
+    cat = h.category if body.category is None else body.category
+    if body.supplier_id is not None:
+        sid = body.supplier_id or None
+        sup = db.get(Supplier, sid) if sid else None
+        if sid and (not sup or not sup.active):
+            raise HTTPException(400, "사용할 수 없는 공급처입니다")
+        if sup and sup.name == STOCK:
+            raise HTTPException(400, "재고는 매달 정하므로 '재고 사용'에 체크해 주세요")
+        if sup and not cat and len(split_categories(sup.category)) == 1:
+            cat = split_categories(sup.category)[0]
+    else:
+        sid = h.supplier_id if body.category is None else resolve_supplier(db, cat, h.supplier_id)
+    if body.supplier_id is not None or body.category is not None:
+        h = set_table_row(db, h, sid, cat)
+    if body.stock_ok is not None:
+        h.stock_ok = body.stock_ok
+        _set_stock(db, {(h.item_key, h.school_id): h}, body.stock_ok, [m.id for m in _open_months(db)])
+    db.flush()
+    db.refresh(h)
     audit(db, "edit_table", f"{h.name} @{h.school.name if h.school else ''}: {before} → {h.supplier.name if h.supplier else '(미확정)'}")
     db.commit()
     out = _table_dict(h)

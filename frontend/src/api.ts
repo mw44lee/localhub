@@ -71,16 +71,20 @@ export type Line = {
   id: number; file_id: number; row: number; line_no: number | null; school_id: number | null; school: string;
   name: string; spec: string; attributes: string; origin: string; total_qty: number; unit_price: number | null;
   food_code: string; category: string; supplier_id: number | null; supplier: string; map_source: string;
-  map_status: string; note: string; qty: Record<string, number>; suggest_id: number | null;
+  map_status: string; note: string; qty: Record<string, number>; suggest_id: number | null; stock_ok: boolean;
 };
 export type TableRow = {
   id: number; region: string; school_id: number | null; school: string; name: string; attributes: string;
-  category: string; supplier_id: number | null; supplier: string; source: string; source_label: string; count: number;
+  category: string; supplier_id: number | null; supplier: string; source: string; source_label: string; count: number; stock_ok: boolean;
 };
-export type TableChange = { id: number; name: string; school: string; before?: string; after?: string; category?: [string, string]; error?: string };
+export type TableChange = { id: number; name: string; school: string; before?: string; after?: string; category?: [string, string]; stock?: [boolean, boolean]; error?: string };
 export type Supplier = {
   id: number; name: string; category: string; region: string; contact: string; emails: string; cc: string;
   order_unit: string; type: string; note: string; active: boolean;
+};
+export type SupplierInput = {
+  name: string; categories: string[]; region: string; contact: string; emails: string; cc: string;
+  order_unit: string; type: string; note: string;
 };
 export type School = { id: number; name: string; region: string; aliases: string[] };
 export type Order = {
@@ -109,8 +113,8 @@ export const api = {
   fileLines: (id: number) => req<Line[]>(`/api/files/${id}/lines`),
   lines: (ym: string, p: Record<string, string | number> = {}) =>
     req<Line[]>(`/api/months/${ym}/lines?` + new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))),
-  patchLines: (body: { ids: number[]; supplier_id?: number | null; category?: string; note?: string; remember?: boolean; apply_same?: boolean }) =>
-    req<{ updated: number }>("/api/lines", json("PATCH", body)),
+  patchLines: (body: { ids: number[]; supplier_id?: number | null; category?: string; note?: string; stock_ok?: boolean; remember?: boolean; apply_same?: boolean }) =>
+    req<{ updated: number; lines: Line[] }>("/api/lines", json("PATCH", body)),
   remap: (ym: string) => req<Record<string, number>>(`/api/months/${ym}/remap`, { method: "POST" }),
   approve: (ym: string, stage: string, approve: boolean, week_no = 0, comment = "") =>
     req<Gate>(`/api/months/${ym}/approvals`, json("POST", { stage, approve, week_no, comment })),
@@ -128,6 +132,10 @@ export const api = {
   schools: () => req<School[]>("/api/schools"),
   saveSchool: (s: Omit<School, "id">) => req("/api/schools", json("POST", s)),
   suppliers: () => req<Supplier[]>("/api/suppliers"),
+  saveSupplier: (id: number, s: SupplierInput) => req<Supplier>(id ? `/api/suppliers/${id}` : "/api/suppliers", json(id ? "PUT" : "POST", s)),
+  supplierUsage: (id: number) => req<{ table: number; open_lines: number; lines: number; orders: number }>(`/api/suppliers/${id}/usage`),
+  deleteSupplier: (id: number) => req(`/api/suppliers/${id}`, { method: "DELETE" }),
+  restoreSupplier: (id: number) => req(`/api/suppliers/${id}/restore`, { method: "POST" }),
   importSuppliers: (file: File, apply: boolean) => {
     const fd = new FormData();
     fd.append("file", file);
@@ -140,7 +148,7 @@ export const api = {
   table: (p: Record<string, string | number> = {}) =>
     req<{ total: number; unresolved: number; check: number; matched: number; rows: TableRow[] }>(
       "/api/mapping-table?" + new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))),
-  patchTable: (id: number, body: { supplier_id?: number; category?: string }) => req<TableRow>(`/api/mapping-table/${id}`, json("PATCH", body)),
+  patchTable: (id: number, body: { supplier_id?: number; category?: string; stock_ok?: boolean }) => req<TableRow>(`/api/mapping-table/${id}`, json("PATCH", body)),
   deleteTable: (id: number) => req(`/api/mapping-table/${id}`, { method: "DELETE" }),
   importTable: (file: File, apply: boolean) => {
     const fd = new FormData();

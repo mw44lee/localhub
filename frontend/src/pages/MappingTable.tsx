@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, download, type School, type Supplier, type TableChange, type TableRow } from "../api";
+import { CategoryPick, SupplierPick } from "../components/SupplierPick";
 import { Badge, Button, Card, Empty, Input, Select, Table, useToast } from "../components/ui";
-
-const CATS = ["농산", "청과", "수산", "공산", "축산", "잡곡"];
 
 // 매핑 테이블: 품목·학교·지역 → 공급처. 여기에 있는 품목만 자동 매핑된다.
 export default function MappingTablePage() {
@@ -26,19 +25,22 @@ export default function MappingTablePage() {
     setSum({ total: r.total, unresolved: r.unresolved, check: r.check, matched: r.matched });
   };
   useEffect(() => {
-    // '재고'는 매달 담당자가 정하므로 매핑 테이블에는 넣지 않는다
-    api.suppliers().then((s) => setSups(s.filter((x) => x.active && x.name !== "재고")));
+    api.suppliers().then(setSups);
     api.schools().then(setSchools);
   }, []);
   useEffect(() => {
     load();
   }, [f.status, f.school_id, f.supplier_id]);
 
-  const patch = async (r: TableRow, body: { supplier_id?: number; category?: string }) => {
+  const patch = async (r: TableRow, body: { supplier_id?: number; category?: string; stock_ok?: boolean }) => {
     try {
-      await api.patchTable(r.id, body);
-      toast(`${r.name} (${r.school.replace("등학교", "")}) 저장 — 진행 중인 달에도 바로 반영됩니다`, "ok");
-      load();
+      const n = await api.patchTable(r.id, body);
+      // 고친 줄은 목록에서 사라지지 않게 그 자리에서 바꾼다 (같은 줄이 이미 있어 합쳐졌으면 하나만 남긴다)
+      setRows((old) => old.filter((x) => x.id === r.id || x.id !== n.id).map((x) => (x.id === r.id ? n : x)));
+      const c = await api.table({ limit: 1 });
+      setSum((x) => ({ ...x, total: c.total, unresolved: c.unresolved, check: c.check }));
+      const who = `${n.name} (${n.school.replace("등학교", "")})`;
+      toast(n.supplier_id ? `${who} → ${n.supplier}${n.stock_ok ? " + 재고" : ""} 저장` : `${who} 저장 — 이제 공급처를 골라 주세요`, "ok");
     } catch (e) {
       toast((e as Error).message, "bad");
     }
@@ -93,6 +95,9 @@ export default function MappingTablePage() {
           <b>미확정</b>: 결과물·메모에서 공급처를 찾지 못한 품목 — 공급처를 골라 주세요.{" "}
           <b>확인 필요</b>: 품목구분이 빠져 앞뒤 줄을 보고 추정한 품목 — 맞으면 [맞음], 틀리면 공급처를 고쳐 주세요.
           엑셀로 받아 한꺼번에 채워 올려도 됩니다.
+          <br />
+          <b>품목구분</b>을 고르면 그 구분의 공급처만 나오고, 한 곳뿐이면 바로 정해집니다.{" "}
+          <b>재고 사용</b>을 체크하면 '공급처 + 재고'로 표시되고, 매달 ② 공급처 매핑에서 재고를 고를 수 있습니다.
         </div>
 
         {pending && (
@@ -102,13 +107,14 @@ export default function MappingTablePage() {
               {pending.changes.some((c) => c.error) && <span className="text-bad"> · 오류 {pending.changes.filter((c) => c.error).length}건</span>}
             </div>
             <div className="max-h-60 overflow-auto">
-              <Table head={["품목", "학교", "공급처", "품목구분"]}>
+              <Table head={["품목", "학교", "공급처", "품목구분", "재고 사용"]}>
                 {pending.changes.slice(0, 300).map((c) => (
                   <tr key={c.id}>
                     <td>{c.name}</td>
                     <td>{c.school}</td>
                     <td>{c.error ? <span className="text-bad">{c.error}</span> : <>{c.before || "(미확정)"} → <b>{c.after || "(미확정)"}</b></>}</td>
                     <td>{c.category && c.category[0] !== c.category[1] ? `${c.category[0] || "-"} → ${c.category[1]}` : ""}</td>
+                    <td>{c.stock && c.stock[0] !== c.stock[1] ? (c.stock[1] ? "켬" : "끔") : ""}</td>
                   </tr>
                 ))}
               </Table>
@@ -133,7 +139,7 @@ export default function MappingTablePage() {
           </Select>
           <Select value={f.supplier_id} onChange={(e) => setF({ ...f, supplier_id: Number(e.target.value) })}>
             <option value={0}>전체 공급처</option>
-            {sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {sups.filter((s) => s.active && s.name !== "재고").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </Select>
           <Input placeholder="품목명·속성 검색" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} onKeyDown={(e) => e.key === "Enter" && load()} />
           <Button onClick={load}>검색</Button>
@@ -150,18 +156,12 @@ export default function MappingTablePage() {
                   <td>{r.region}</td>
                   <td className="whitespace-nowrap">{r.school.replace("등학교", "")}</td>
                   <td className="whitespace-nowrap font-medium">{r.name}</td>
-                  <td className="min-w-72 text-[12px] text-ink-2">{r.attributes}</td>
+                  <td className="min-w-56 text-[12px] text-ink-2">{r.attributes}</td>
                   <td>
-                    <Select value={r.category} onChange={(e) => patch(r, { category: e.target.value })} className="w-20">
-                      <option value="">-</option>
-                      {CATS.map((c) => <option key={c}>{c}</option>)}
-                    </Select>
+                    <CategoryPick category={r.category} stockOk={r.stock_ok} onCategory={(c) => patch(r, { category: c })} onStock={(on) => patch(r, { stock_ok: on })} />
                   </td>
                   <td>
-                    <Select value={r.supplier_id ?? 0} onChange={(e) => patch(r, { supplier_id: Number(e.target.value) })} className={r.supplier_id ? "w-36" : "w-36 border-bad"}>
-                      <option value={0}>— 미확정 —</option>
-                      {sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </Select>
+                    <SupplierPick mode="table" sups={sups} category={r.category} value={r.supplier_id} valueName={r.supplier} stockOk={r.stock_ok} onPick={(id) => patch(r, { supplier_id: id })} />
                   </td>
                   <td className="whitespace-nowrap">
                     <Badge tone={r.source === "manual" ? "ok" : r.source === "inferred" || !r.supplier_id ? "warn" : "info"}>{r.source_label}</Badge>

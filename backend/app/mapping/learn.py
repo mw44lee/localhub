@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..models import ItemHistory, School, Supplier
 from ..parsers.normalize import item_key, name_key
+from .options import split_categories
 from ..parsers.order_parser import ParsedFile, parse_file
 from ..masters.schools import resolve_school
 
@@ -226,6 +227,32 @@ def _neighbor_categories(cats: list[str]) -> list[str]:
     return out
 
 
+def has_stock_memo(extra: list) -> bool:
+    """메모 칸에 '재고'가 적힌 적이 있으면 '재고 사용 가능' 품목으로 본다(공급처를 재고로 정하지는 않는다)."""
+    return any("재고" in str(e) for e in extra)
+
+
+def mark_stock_from_files(db: Session, roots: list[Path]) -> int:
+    """이미 있는 매핑 테이블에 '재고 사용 가능' 표시만 채운다. 공급처·품목구분은 건드리지 않는다."""
+    schools = {s.name: s.id for s in db.query(School).all()}
+    keys: set[tuple] = set()
+    for root in roots:
+        for path in sorted(root.rglob("*.xls*")):
+            if "zNex" in path.name or path.name.startswith("~$") or "업체별" in str(path.parent) or "축산 발주서 주문완" in str(path.parent):
+                continue
+            pf = parse_file(path)
+            school = _school_region(db, pf.school)[0] if pf.kind == "order" else ""
+            if school:
+                keys |= {(item_key(ln.name, ln.spec, ln.attributes), schools[school]) for ln in pf.lines if has_stock_memo(ln.extra)}
+    n = 0
+    for h in db.query(ItemHistory).all():
+        if (h.item_key, h.school_id) in keys and not h.stock_ok:
+            h.stock_ok = True
+            n += 1
+    db.commit()
+    return n
+
+
 def build_mapping_table(db: Session, roots: list[Path]) -> dict:
     """과거 학교 발주서와 그 결과물(공급처별 발주서)을 줄 단위로 맞춰 매핑 테이블(item_history)을 만든다.
 
@@ -244,6 +271,7 @@ def build_mapping_table(db: Session, roots: list[Path]) -> dict:
     out_region: dict[tuple, Counter] = defaultdict(Counter)   # (지역, 품목명) → 공급처
     out_rows: list[Observation] = []
     school_rows: list[tuple[Observation, str]] = []           # (관찰, 앞뒤 줄로 추정한 품목구분)
+    stock: set[tuple] = {(h.item_key, h.school_id) for h in db.query(ItemHistory).filter_by(stock_ok=True)}  # 담당자가 켠 것 유지
     cat_votes: dict[str, Counter] = defaultdict(Counter)      # 품목명 → 품목구분
 
     for root in roots:
@@ -274,6 +302,8 @@ def build_mapping_table(db: Session, roots: list[Path]) -> dict:
                     if cat:
                         cat_votes[name_key(ln.name)][cat] += 1
                     parsed.append((ln, cat, memo_sup))
+                    if has_stock_memo(ln.extra):
+                        stock.add((item_key(ln.name, ln.spec, ln.attributes), schools[school].id))
                 guessed = _neighbor_categories([c for _, c, _ in parsed])
                 for (ln, cat, memo_sup), g in zip(parsed, guessed):
                     school_rows.append((Observation(school, region, ln.name, ln.spec, ln.attributes,
@@ -284,7 +314,7 @@ def build_mapping_table(db: Session, roots: list[Path]) -> dict:
     stats: Counter = Counter()
     resolved: list[tuple[Observation, str]] = []   # (관찰, 출처 learned/inferred/unresolved)
     from .engine import category_from_name
-    sup_cat = {s.name: (s.category or "").split("(")[0] for s in db.query(Supplier).all()}
+    sup_cat = {s.name: (split_categories(s.category) or [""])[0] for s in db.query(Supplier).all()}
     for o, guess in school_rows:
         nk = name_key(o.name)
         c = out_school.get((o.school, nk)) or out_region.get((o.region, nk))
@@ -343,7 +373,8 @@ def build_mapping_table(db: Session, roots: list[Path]) -> dict:
         v = cat_votes.get(nk)
         cat = o.category or (v.most_common(1)[0][0] if v else "")
         db.add(ItemHistory(item_key=k, name_key=nk, school_id=school_id, region=a["region"], name=o.name,
-                           attributes=o.attributes, category=cat, supplier_id=sid, source=a["src"], count=a["n"]))
+                           attributes=o.attributes, category=cat, supplier_id=sid, source=a["src"], count=a["n"],
+                           stock_ok=(k, school_id) in stock))
         added += 1
     db.commit()
     rows = Counter(a["src"] for (k, s, sid), a in agg.items() if not (sid is None and (k, s) in has_sup))

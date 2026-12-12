@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Line, type School, type Supplier } from "../api";
 import { useMonth } from "../App";
+import { CategoryPick, STOCK, SupplierPick, suppliersFor } from "../components/SupplierPick";
 import { Badge, Button, Card, Empty, Input, Select, Table, fmtQty, useToast } from "../components/ui";
 import { StageBar } from "./Upload";
 
@@ -14,7 +15,6 @@ const SOURCE: Record<string, string> = {
   "": "입력 필요",
   unmapped: "입력 필요",
 };
-const CATS = ["농산", "청과", "수산", "공산", "축산", "잡곡"];
 
 export default function MappingPage() {
   const { ym, tick, refresh } = useMonth();
@@ -39,7 +39,7 @@ export default function MappingPage() {
     setLoading(false);
   };
   useEffect(() => {
-    api.suppliers().then((s) => setSups(s.filter((x) => x.active)));
+    api.suppliers().then(setSups);
     api.schools().then(setSchools);
   }, []);
   useEffect(() => {
@@ -50,7 +50,7 @@ export default function MappingPage() {
     if (!ids.length || !supplier_id) return;
     try {
       const r = await api.patchLines({ ids, supplier_id, remember: true, apply_same: true });
-      const once = sups.find((s) => s.id === supplier_id)?.name === "재고";
+      const once = sups.find((s) => s.id === supplier_id)?.name === STOCK;
       toast(once ? `${r.updated}행을 재고로 지정했습니다 (이번 달만 적용, 다음 달에 다시 정합니다)`
                  : `${r.updated}행을 지정했습니다 (같은 지역의 같은 품목 포함, 다음 달부터 자동 적용)`, "ok");
       refresh();
@@ -58,9 +58,21 @@ export default function MappingPage() {
       toast((e as Error).message, "bad");
     }
   };
-  const setCategory = async (id: number, category: string) => {
+  // 품목구분을 고르면 서버가 공급처를 정한다: 한 곳뿐이면 바로 지정, 구분과 안 맞으면 비움
+  const setCategory = async (l: Line, category: string) => {
     try {
-      await api.patchLines({ ids: [id], category, apply_same: false, remember: false });
+      const r = await api.patchLines({ ids: [l.id], category, apply_same: true, remember: true });
+      const n = r.lines.find((x) => x.id === l.id);
+      toast(n?.supplier_id ? `${l.name}: ${category || "구분 없음"} → ${n.supplier}` : `${l.name}: ${category || "구분 없음"} — 이제 공급처를 골라 주세요`, "ok");
+      refresh();
+    } catch (e) {
+      toast((e as Error).message, "bad");
+    }
+  };
+  const setStock = async (l: Line, stock_ok: boolean) => {
+    try {
+      await api.patchLines({ ids: [l.id], stock_ok, apply_same: false });
+      toast(stock_ok ? `${l.name}: 이제 공급처 칸에서 '재고'도 고를 수 있습니다` : `${l.name}: 재고 사용을 껐습니다`, "ok");
       refresh();
     } catch (e) {
       toast((e as Error).message, "bad");
@@ -88,6 +100,13 @@ export default function MappingPage() {
       toast((e as Error).message, "bad");
     }
   };
+  // 여러 줄을 한꺼번에 지정할 때: 고른 줄 모두에 맞는 공급처만 (모두 '재고 사용'이면 재고도)
+  const bulk = useMemo(() => {
+    const picked = lines.filter((l) => sel.has(l.id));
+    const ok = sups.filter((s) => picked.every((l) => suppliersFor([s], l.category).length));
+    const stock = sups.find((s) => s.name === STOCK);
+    return picked.length && stock && picked.every((l) => l.stock_ok) ? [...ok, stock] : ok.filter((s) => s.active && s.name !== STOCK);
+  }, [lines, sel, sups]);
   const supName = (id: number | null) => sups.find((s) => s.id === id)?.name ?? "";
   const nSuggest = lines.filter((l) => !l.supplier_id && l.suggest_id && (sel.size === 0 || sel.has(l.id))).length;
   const allSel = lines.length > 0 && sel.size === lines.length;
@@ -103,6 +122,7 @@ export default function MappingPage() {
         <div className="mb-3 rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
           공급처는 <a className="underline" href="#/table">매핑 테이블</a>(10·11월 발주서와 결과물로 만든 품목·학교별 공급처 표)에 있는 품목만 자동으로 정해집니다.
           테이블에 없는 품목은 <b>입력 필요</b>로 남으니 공급처를 골라 주세요. 고른 내용은 매핑 테이블에 저장되어 다음 달부터 자동으로 들어갑니다.
+          <b> 품목구분</b>을 고르면 그 구분의 공급처만 나오고, 한 곳뿐이면 바로 정해집니다. <b>재고 사용</b>을 체크한 품목은 이번 달에 재고로도 정할 수 있습니다.
         </div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
@@ -117,7 +137,7 @@ export default function MappingPage() {
           </Select>
           <Select value={f.supplier_id} onChange={(e) => setF({ ...f, supplier_id: Number(e.target.value) })}>
             <option value={0}>전체 공급처</option>
-            {sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {sups.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </Select>
           <Input placeholder="품목명·속성 검색" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} onKeyDown={(e) => e.key === "Enter" && load()} />
           <Button onClick={load}>검색</Button>
@@ -126,11 +146,11 @@ export default function MappingPage() {
 
         <div className="mb-3 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2">
           <span className="text-[13px]">선택한 <b>{sel.size}</b>행을</span>
-          <Select value={target} onChange={(e) => setTarget(Number(e.target.value))}>
-            <option value={0}>— 공급처 선택 —</option>
-            {sups.map((s) => <option key={s.id} value={s.id}>{s.name}{s.type === "internal" ? " (내부 구매)" : ""}</option>)}
+          <Select value={bulk.some((s) => s.id === target) ? target : 0} onChange={(e) => setTarget(Number(e.target.value))}>
+            <option value={0}>{sel.size && !bulk.length ? "구분이 다른 품목이 섞여 있습니다" : "— 공급처 선택 —"}</option>
+            {bulk.map((s) => <option key={s.id} value={s.id}>{s.name}{s.type === "internal" ? " (내부)" : ""}</option>)}
           </Select>
-          <Button kind="primary" disabled={!sel.size || !target} onClick={() => assign([...sel], target)}>으로 지정</Button>
+          <Button kind="primary" disabled={!sel.size || !bulk.some((s) => s.id === target)} onClick={() => assign([...sel], target)}>으로 지정</Button>
           <Button className="ml-auto" disabled={!nSuggest} onClick={applySuggestions}>
             {sel.size ? "선택한 행 " : ""}추천대로 지정 ({nSuggest})
           </Button>
@@ -147,22 +167,16 @@ export default function MappingPage() {
                   <td className="whitespace-nowrap">{l.school.replace("등학교", "")}</td>
                   <td className="whitespace-nowrap font-medium">{l.name}</td>
                   <td className="whitespace-nowrap">{l.spec}</td>
-                  <td className="min-w-72 text-[12px] text-ink-2">{l.attributes}</td>
+                  <td className="min-w-56 text-[12px] text-ink-2">{l.attributes}</td>
                   <td className="num">{fmtQty(l.total_qty)}</td>
                   <td>
-                    <Select value={l.category} onChange={(e) => setCategory(l.id, e.target.value)} className="w-20">
-                      <option value="">-</option>
-                      {CATS.map((c) => <option key={c}>{c}</option>)}
-                    </Select>
+                    <CategoryPick category={l.category} stockOk={l.stock_ok} onCategory={(c) => setCategory(l, c)} onStock={(on) => setStock(l, on)} />
                   </td>
                   <td>
-                    <Select value={l.supplier_id ?? 0} onChange={(e) => assign([l.id], Number(e.target.value))} className={l.supplier_id ? "w-36" : "w-36 border-bad"}>
-                      <option value={0}>— 미지정 —</option>
-                      {sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </Select>
+                    <SupplierPick mode="line" sups={sups} category={l.category} value={l.supplier_id} valueName={l.supplier} stockOk={l.stock_ok} onPick={(id) => assign([l.id], id)} />
                   </td>
                   <td>
-                    <Badge tone={l.map_status === "confirmed" ? "ok" : l.map_source === "table_check" ? "warn" : l.supplier_id ? "info" : "bad"}>{SOURCE[l.map_source] ?? l.map_source}</Badge>
+                    <Badge tone={l.map_status === "confirmed" ? "ok" : l.map_source === "table_check" ? "warn" : l.supplier_id ? "info" : "bad"}>{l.supplier_id ? SOURCE[l.map_source] ?? l.map_source : "입력 필요"}</Badge>
                     {!l.supplier_id && l.suggest_id ? (
                       <button className="ml-1 whitespace-nowrap text-[12px] text-brand underline" onClick={() => assign([l.id], l.suggest_id!)}>
                         추천: {supName(l.suggest_id)}

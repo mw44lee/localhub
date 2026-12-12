@@ -189,8 +189,9 @@ def _safe(s: str) -> str:
 
 def generate(db: Session, month: OrderMonth, week_no: int, supplier_ids: list[int] | None = None) -> list[SupplierOrder]:
     """주차(week_no≥1)는 주 단위 공급처, week_no=0 은 월 단위 공급처의 발주서를 만든다."""
-    q = db.query(Supplier).filter_by(active=True)
-    sups = [s for s in q.all() if (supplier_ids is None or s.id in supplier_ids)]
+    # 삭제(사용 안 함)한 공급처라도 이 달에 이미 배정된 품목이 있으면 빠뜨리지 않고 만든다
+    used = {x for (x,) in db.query(OrderLine.supplier_id).filter_by(month_id=month.id).distinct()}
+    sups = [s for s in db.query(Supplier).all() if (s.active or s.id in used) and (supplier_ids is None or s.id in supplier_ids)]
     sups = [s for s in sups if (s.order_unit == "monthly") == (week_no == 0)]
     made = []
     for s in sups:

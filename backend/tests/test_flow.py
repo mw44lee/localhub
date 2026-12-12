@@ -151,3 +151,88 @@ def test_cancellations():
     assert list(names["두부"].qty_by_date) == [d1] and names["두부"].total_qty == 2
     assert list(names["우유"].qty_by_date) == [d2]
     assert sum("확인 필요" in x for x in w) == 1 and sum("취소 제외" in x for x in w) == 4
+
+
+def _new_supplier(**k):
+    return {"name": "테스트", "categories": ["청과"], "region": "전체", "contact": "", "emails": "", "cc": "",
+            "order_unit": "weekly", "type": "external", "note": "", **k}
+
+
+def test_category_stock_and_supplier_crud():
+    """품목구분 → 공급처 자동 지정, 재고 사용, 공급처 추가·삭제·되살리기"""
+    with TestClient(app) as c:
+        files = [("files", (DONGSONG.name, DONGSONG.read_bytes(), "x"))]
+        assert c.post("/api/months/2026-12/files", files=files).status_code == 200
+        sups = {s["name"]: s["id"] for s in c.get("/api/suppliers").json()}
+        lines = lambda: {x["id"]: x for x in c.get("/api/months/2026-12/lines").json()}  # noqa: E731
+        patch = lambda i, **k: c.patch("/api/lines", json={"ids": [i], "apply_same": False, **k})  # noqa: E731
+        lid = next(iter(lines()))
+
+        # 공급처가 한 곳인 구분은 바로 지정, 여러 곳이면 비움, 구분에 맞는 공급처는 유지
+        for cat, name in (("청과", "선진청과"), ("축산", "축산"), ("잡곡", "잡곡"), ("수산", "수산")):
+            assert patch(lid, category=cat).status_code == 200
+            assert lines()[lid]["supplier"] == name
+        patch(lid, category="농산")
+        assert lines()[lid]["supplier_id"] is None and lines()[lid]["map_status"] == "unmapped"
+        patch(lid, supplier_id=sups["그린아이팜"])
+        patch(lid, category="농산")
+        assert lines()[lid]["supplier"] == "그린아이팜"
+
+        # 마음을 바꾸면 마지막 선택만 남는다 (중간에 골랐던 청과·축산·잡곡·수산은 매핑 테이블에 남지 않음)
+        x = lines()[lid]
+        manual = [r["supplier"] for r in c.get("/api/mapping-table", params={"q": x["name"], "limit": 999}).json()["rows"]
+                  if r["attributes"] == x["attributes"] and r["school"] == x["school"] and r["source"] == "manual"]
+        assert manual == ["그린아이팜"]
+
+        # 재고: 켠 품목만 고를 수 있고, 테이블의 공급처는 그대로. 끄면 재고 지정이 풀린다
+        assert patch(lid, supplier_id=sups["재고"]).status_code == 400
+        patch(lid, stock_ok=True)
+        assert patch(lid, supplier_id=sups["재고"]).status_code == 200
+        ln = lines()[lid]
+        assert ln["supplier"] == "재고"
+        row = next(r for r in c.get("/api/mapping-table", params={"q": ln["name"], "limit": 999}).json()["rows"]
+                   if r["attributes"] == ln["attributes"] and r["supplier"] == "그린아이팜")
+        assert row["stock_ok"] is True
+        assert c.patch(f"/api/mapping-table/{row['id']}", json={"supplier_id": sups["재고"]}).status_code == 400
+        # 엑셀로 내려받아 그대로 올리면 바뀌는 것이 없다 (재고사용 칸 포함)
+        xl = c.get("/api/mapping-table/export").content
+        assert c.post("/api/mapping-table/import", files={"file": ("t.xlsx", xl)}).json()["changes"] == []
+        patch(lid, stock_ok=False)
+        assert lines()[lid]["supplier"] == "그린아이팜"   # 매핑 테이블의 공급처로 돌아온다
+
+        # 매핑 테이블 화면에서도 같은 규칙
+        r = c.patch(f"/api/mapping-table/{row['id']}", json={"category": "청과"}).json()
+        assert r["supplier"] == "선진청과" and r["category"] == "청과"
+
+        # 공급처 추가: 입력 검사
+        assert c.post("/api/suppliers", json=_new_supplier(name=" ")).status_code == 400
+        assert c.post("/api/suppliers", json=_new_supplier(categories=[])).status_code == 400
+        assert c.post("/api/suppliers", json=_new_supplier(emails="abc")).status_code == 400
+        assert c.post("/api/suppliers", json=_new_supplier(name="농산")).status_code == 409
+        new = c.post("/api/suppliers", json=_new_supplier(name="새청과")).json()
+        # 이제 청과가 두 곳이므로 자동 지정하지 않는다
+        patch(lid, category="청과")
+        assert lines()[lid]["supplier"] == "선진청과"     # 이미 맞는 공급처면 그대로 둔다
+        patch(lid, category="농산")
+        patch(lid, category="청과")
+        assert lines()[lid]["supplier_id"] is None
+        # 쓴 적 없는 공급처는 완전히 삭제
+        assert c.delete(f"/api/suppliers/{new['id']}").json()["deleted"] is True
+        # 쓴 공급처는 목록에서만 빠지고, 진행 중인 달의 품목은 다시 고르게 된다. 되살리기 가능
+        new = c.post("/api/suppliers", json=_new_supplier(name="새청과")).json()
+        patch(lid, supplier_id=new["id"])
+        assert c.delete(f"/api/suppliers/{new['id']}").json()["deleted"] is False
+        assert lines()[lid]["supplier_id"] != new["id"]
+        assert patch(lid, supplier_id=new["id"]).status_code == 400
+        assert c.post("/api/suppliers", json=_new_supplier(name="새청과")).status_code == 409
+        assert c.post(f"/api/suppliers/{new['id']}/restore").json()["active"] is True
+        c.delete(f"/api/suppliers/{new['id']}")
+        assert c.delete(f"/api/suppliers/{sups['재고']}").status_code == 400
+        # 수정: 이메일만 바꿔도 '공산(풀무원)' 표기는 유지
+        pm = next(s for s in c.get("/api/suppliers").json() if s["name"] == "풀무원 철원")
+        body = _new_supplier(name="풀무원 철원", categories=["공산"], region="철원", emails="a@example.com")
+        assert c.put(f"/api/suppliers/{pm['id']}", json=body).json()["category"] == pm["category"]
+    # 프로그램을 다시 켜도 화면에서 고친 내용이 유지된다
+    with TestClient(app) as c:
+        now = {s["name"]: s for s in c.get("/api/suppliers").json()}
+        assert now["풀무원 철원"]["emails"] == "a@example.com" and now["새청과"]["active"] is False

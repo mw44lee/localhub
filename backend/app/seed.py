@@ -42,6 +42,9 @@ def _add_missing_columns() -> None:
 
 
 def seed_suppliers(db: Session, path: Path = SUPPLIER_LIST) -> None:
+    """처음 만들 때만 엑셀 목록을 넣는다. 그 뒤에는 화면에서 고친 내용이 기준이다(켤 때마다 덮어쓰지 않는다)."""
+    if db.query(Supplier).count():
+        return
     if not path.exists():
         write_supplier_workbook(path, INITIAL_ROWS)
     diff_and_apply(db, read_supplier_workbook(path), apply=True)

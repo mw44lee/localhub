@@ -70,10 +70,16 @@ class MappingContext:
         self.by_name_region: dict[tuple, Counter] = defaultdict(Counter)
         self.by_name_school: dict[tuple, Counter] = defaultdict(Counter)
         self.inferred: set[tuple] = set()      # (item_key, supplier) — 앞뒤 줄로 추정한 '확인 필요' 행
+        self.stock_item: dict[tuple, bool] = {}    # (item_key, 학교) → 재고 사용 가능
+        self.stock_name: set[tuple] = set()        # (품목명, 학교) — 규격·속성만 바뀐 품목용
         self.category: dict[str, Counter] = defaultdict(Counter)
         self.category_by_name: dict[str, Counter] = defaultdict(Counter)
         for h in db.query(ItemHistory).all():
             w = h.count + (1000 if h.source == "manual" else 0)   # 담당자가 직접 지정한 것이 우선
+            k = (h.item_key, h.school_id)
+            self.stock_item[k] = self.stock_item.get(k, False) or bool(h.stock_ok)
+            if h.stock_ok:
+                self.stock_name.add((h.name_key, h.school_id))
             if h.category:
                 self.category[h.item_key][h.category] += h.count
                 self.category_by_name[h.name_key][h.category] += h.count
@@ -120,6 +126,10 @@ class MappingContext:
             return None
         (top, n), total = c.most_common(1)[0], sum(c.values())
         return top if n >= total * 0.8 else None
+
+    def stock_ok(self, line: OrderLine) -> bool:
+        k = (line.item_key, line.school_id)
+        return self.stock_item[k] if k in self.stock_item else (name_key(line.name), line.school_id) in self.stock_name
 
     def suggest(self, line: OrderLine, region: str, cat: str) -> int | None:
         text = f"{line.name} {line.attributes}"
@@ -169,6 +179,7 @@ def apply_mapping(db: Session, lines: list[OrderLine], overwrite_confirmed: bool
         ln.map_source = r.source
         ln.map_status = "auto" if r.supplier_id else "unmapped"
         ln.suggest_supplier_id = r.suggest_id
+        ln.stock_ok = ctx.stock_ok(ln)
         stats[r.source or "unmapped"] += 1
     db.commit()
     return stats

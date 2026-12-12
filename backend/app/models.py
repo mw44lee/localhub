@@ -90,6 +90,7 @@ class OrderLine(Base):
     map_source: Mapped[str] = mapped_column(String(20), default="")      # history / keyword / category / manual
     map_status: Mapped[str] = mapped_column(String(20), default="unmapped")  # unmapped / auto / confirmed
     suggest_supplier_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 미매핑일 때 추천 공급처
+    stock_ok: Mapped[bool | None] = mapped_column(default=False)          # 재고 사용 가능 (매핑 테이블에서 가져옴)
     note: Mapped[str] = mapped_column(Text, default="")
 
     source_file: Mapped[SourceFile] = relationship(back_populates="lines")
@@ -133,6 +134,7 @@ class ItemHistory(Base):
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"), nullable=True)
     source: Mapped[str] = mapped_column(String(30), default="")          # learned / manual / unresolved
     count: Mapped[int] = mapped_column(Integer, default=1)
+    stock_ok: Mapped[bool | None] = mapped_column(default=False)          # 재고 사용 가능: 매달 공급처 대신 재고를 고를 수 있음
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
     __table_args__ = (UniqueConstraint("item_key", "school_id", "supplier_id"),)
 
